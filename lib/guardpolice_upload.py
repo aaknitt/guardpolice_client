@@ -19,6 +19,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
+from gp_config import CLIENT_DIR
 
 _log = logging.getLogger(__name__)
 
@@ -28,12 +29,6 @@ def _ensure_root_logging() -> None:
         from gp_logging import configure_logging
 
         configure_logging()
-
-
-def _load_app_config() -> dict[str, Any]:
-    from gp_config import load_config
-
-    return load_config()
 
 
 def _upload_config(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -81,13 +76,6 @@ def wav_duration_s(path: str) -> float | None:
             return float(w.getnframes()) / float(rate)
     except (OSError, wave.Error, EOFError):
         return None
-
-
-def upload_configured() -> bool:
-    try:
-        return bool(_upload_config(_load_app_config()).get("enabled"))
-    except (OSError, json.JSONDecodeError):
-        return False
 
 
 def _ts_to_iso8601_utc(t: float) -> str:
@@ -339,7 +327,7 @@ def _direction_report(
     """This node's direction estimate, or ``None`` (logged) when uncalibrated or rejected."""
     if not rx2_wav or not interferometer:
         return None
-    _wip = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wip")
+    _wip = os.path.join(CLIENT_DIR, "wip")
     if _wip not in sys.path:
         sys.path.append(_wip)
     from aoa_direction import direction_from_wavs
@@ -365,7 +353,7 @@ def _direction_report(
 
 def post_capture(
     *,
-    cfg: dict[str, Any] | None = None,
+    cfg: dict[str, Any],
     channel_iq_wav: str,
     demod_audio_wav: str,
     iq_start_unix: float,
@@ -394,7 +382,6 @@ def post_capture(
     peak-normalized for correlation.
     """
     _ensure_root_logging()
-    cfg = cfg or _load_app_config()
     up = _upload_config(cfg)
     if not up.get("enabled"):
         return
@@ -673,6 +660,7 @@ def _channel_level_metadata(channel_iq_wav: str) -> dict[str, Any]:
 
 def maybe_upload_after_processing(
     *,
+    cfg: dict[str, Any],
     channel_iq_wav: str,
     audio_wav: str,
     file_start_time: float,
@@ -693,7 +681,7 @@ def maybe_upload_after_processing(
     Returns: ``None`` if upload is disabled, ``True`` on success, ``False`` on skip/failure.
     """
     _ensure_root_logging()
-    if not upload_configured():
+    if not _upload_config(cfg).get("enabled"):
         return None
     if not os.path.isfile(channel_iq_wav):
         _log.error("upload: missing channel IQ file %s; skipping", channel_iq_wav)
@@ -703,7 +691,6 @@ def maybe_upload_after_processing(
         return False
     sidecar = os.path.splitext(recording_wav_path)[0] + ".json"
     try:
-        cfg = _load_app_config()
         override = _dev_position_override(_upload_config(cfg))
     except ValueError as e:
         _log.error("upload: %s", e)

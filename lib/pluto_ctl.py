@@ -29,12 +29,6 @@ DEFAULT_PRESETS_MHZ = {
 _DEFAULT_PRESETS_MHZ = DEFAULT_PRESETS_MHZ
 
 
-def _load_config(path: str | None = None) -> dict[str, Any]:
-    from gp_config import load_config
-
-    return load_config(path)
-
-
 def _pluto_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
     p = cfg.get("pluto")
     return p if isinstance(p, dict) else {}

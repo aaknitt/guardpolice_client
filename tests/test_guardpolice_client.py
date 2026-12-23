@@ -33,13 +33,17 @@ def node(tmp_path, monkeypatch):
     signal.signal(signal.SIGTERM, old)
 
 
-def test_select_receiver_order(node, tmp_path):
-    cfg, _ = node
-    assert gc.select_receiver(["-c", str(cfg)]) == "pluto"
-    cfg.write_text(json.dumps({"receiver": "other"}))
-    assert gc.select_receiver(["-c", str(cfg)]) == "other"
-    assert gc.select_receiver(["-c", str(cfg), "--receiver", "pluto"]) == "pluto"
-    assert gc.select_receiver(["-c", str(tmp_path / "missing.json")]) == "pluto"
+def test_select_receiver_order():
+    assert gc.select_receiver([], {}) == "pluto"
+    assert gc.select_receiver([], {"receiver": "other"}) == "other"
+    assert gc.select_receiver(["--receiver", "pluto"], {"receiver": "other"}) == "pluto"
+
+
+def test_help_works_without_a_config(node, tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        gc.main(["-c", str(tmp_path / "missing.json"), "--help"])
+    assert e.value.code == 0
+    assert "--freqs-mhz" in capsys.readouterr().out
 
 
 def test_every_receiver_has_the_interface():
@@ -56,12 +60,14 @@ def test_main_passes_arguments_and_records_exit(node, monkeypatch):
     seen = {}
 
     def run(args, ctx):
-        seen.update(vars(args))
+        seen.update(vars(args), ctx=ctx)
         return EXIT_RESTART
 
     monkeypatch.setattr(pluto, "run", run)
     assert gc.main(["-c", str(cfg), "--freqs-mhz", "121.5,122.0", "--gain", "33"]) == EXIT_RESTART
     assert (seen["freqs_mhz"], seen["gain"], seen["config"]) == ("121.5,122.0", 33.0, str(cfg))
+    assert seen["ctx"]["cfg"] == {"freqs_mhz": [121.5]}
+    assert seen["ctx"]["config_path"] == str(cfg)
     assert exits[0]["reason"] == "restarted from the web monitor"
 
 
@@ -90,11 +96,6 @@ def test_bad_config_is_a_clean_error(node, tmp_path, capsys):
     cfg.write_text(json.dumps({"receiver": "nope"}))
     assert gc.main(["-c", str(cfg)]) == 2
     assert "unknown receiver 'nope'" in capsys.readouterr().err
-
-
-def test_receiver_finds_client_folder():
-    assert pluto._CLIENT_DIR == ROOT
-    assert os.path.isfile(os.path.join(pluto._CLIENT_DIR, "lib", "process_recording.py"))
 
 
 def test_example_config_is_valid_and_does_not_upload():

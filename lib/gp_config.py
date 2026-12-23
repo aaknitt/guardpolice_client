@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0
-"""Shared config.json path resolution for GuardPolice client tools."""
+"""Where the client folder and config file are, and how settings are read from a config dict.
+
+This is the only module that opens the config file. A program calls ``load_config`` once at
+startup and passes the dict to whatever needs it; library code takes ``cfg`` as an argument.
+Paths inside the client folder start from ``CLIENT_DIR``.
+"""
 
 from __future__ import annotations
 
@@ -12,14 +17,10 @@ import os
 from typing import Any
 
 _log = logging.getLogger("guardpolice.config")
-#: Client folder (the parent of lib/), where config.json lives.
+#: Client folder (the parent of lib/): config.json, recordings/ and logfile/ live here.
 CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DEFAULT_CONFIG = os.path.join(CLIENT_DIR, "config.json")
 _OVERRIDE: str | None = None
-
-
-def default_config_path() -> str:
-    return _DEFAULT_CONFIG
 
 
 def config_path(explicit: str | None = None) -> str:

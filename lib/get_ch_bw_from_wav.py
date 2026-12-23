@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import argparse
 import functools
-import json
 import os
 import sys
 from fractions import Fraction
 from typing import Any
 
 import numpy as np
+
+from gp_config import add_config_argument, apply_config_arg, load_config
 
 DEFAULT_INPUT_FILE = "recordings/1738526679.wav"
 DEFAULT_SAMP_IN = 2_400_000
@@ -25,38 +26,29 @@ DEFAULT_TUNE_OFFSET_HZ = 400_000.0
 DEFAULT_CHANNEL_LPF_HZ = 5000.0
 
 
-def _config_path() -> str:
-    from gp_config import config_path
-
-    return config_path()
-
-
-def default_tune_offset_hz() -> float:
+def default_tune_offset_hz(cfg: dict[str, Any]) -> float:
     """Mixer offset in Hz (same as rtl_wavetrap LO offset from config freq)."""
     try:
-        with open(_config_path()) as f:
-            v = float(json.load(f).get("tune_offset_hz", DEFAULT_TUNE_OFFSET_HZ))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        v = float(cfg.get("tune_offset_hz", DEFAULT_TUNE_OFFSET_HZ))
+    except (ValueError, TypeError):
         v = DEFAULT_TUNE_OFFSET_HZ
     return max(1_000.0, min(v, 1_200_000.0))
 
 
-def default_channel_lpf_hz() -> float:
+def default_channel_lpf_hz(cfg: dict[str, Any]) -> float:
     """One-sided baseband LPF cutoff (Hz) from config.json, or DEFAULT_CHANNEL_LPF_HZ."""
     try:
-        with open(_config_path()) as f:
-            v = float(json.load(f).get("channel_lpf_hz", DEFAULT_CHANNEL_LPF_HZ))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        v = float(cfg.get("channel_lpf_hz", DEFAULT_CHANNEL_LPF_HZ))
+    except (ValueError, TypeError):
         v = DEFAULT_CHANNEL_LPF_HZ
     return max(200.0, min(v, 500_000.0))
 
 
-def default_channel_out_rate_hz() -> int:
+def default_channel_out_rate_hz(cfg: dict[str, Any]) -> int:
     """Channel IQ artifact rate (Hz). Lower (e.g. 25000–50000) saves CPU/disk; keep ≥~2.5× LPF."""
     try:
-        with open(_config_path()) as f:
-            v = int(json.load(f).get("channel_out_rate_hz", DEFAULT_OUT_RATE))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        v = int(cfg.get("channel_out_rate_hz", DEFAULT_OUT_RATE))
+    except (ValueError, TypeError):
         v = DEFAULT_OUT_RATE
     return max(8_000, min(v, 2_000_000))
 
@@ -74,14 +66,9 @@ def channelizer_name(value: Any) -> str:
     return v
 
 
-def default_channelizer() -> str:
-    """``channelizer`` from config.json, or DEFAULT_CHANNELIZER."""
-    try:
-        with open(_config_path()) as f:
-            v = json.load(f).get("channelizer")
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
-        return DEFAULT_CHANNELIZER
-    return channelizer_name(v)
+def default_channelizer(cfg: dict[str, Any]) -> str:
+    """``channelizer`` from the config, or DEFAULT_CHANNELIZER."""
+    return channelizer_name(cfg.get("channelizer"))
 
 
 def _clamp_channel_lpf_hz(hz: float, fs_in: int) -> float:
@@ -390,6 +377,7 @@ def run_fast(
     samp_rate: int,
     output_samp_rate: int,
     *,
+    cfg: dict[str, Any],
     channel_lpf_hz: float | None = None,
     channelizer: str | None = None,
 ) -> str:
@@ -406,7 +394,7 @@ def run_fast(
     ch = (
         float(channel_lpf_hz)
         if channel_lpf_hz is not None
-        else default_channel_lpf_hz()
+        else default_channel_lpf_hz(cfg)
     )
     ch = _clamp_channel_lpf_hz(ch, samp_rate)
     y = _channelize_and_resample(
@@ -415,7 +403,7 @@ def run_fast(
         float(offset_freq_hz),
         output_samp_rate,
         channel_lpf_hz=ch,
-        channelizer=channelizer or default_channelizer(),
+        channelizer=channelizer or default_channelizer(cfg),
     )
     out_path = input_filename.replace(".wav", "_channel.wav")
     return write_stereo_iq_wav(out_path, y, output_samp_rate)
@@ -425,6 +413,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Channel-filter IQ wav, decimate, save complex IQ (stereo I/Q) WAV — fast (SciPy) path by default."
     )
+    add_config_argument(p)
     p.add_argument(
         "-f",
         "--input-filename",
@@ -437,11 +426,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--offset-freq-khz",
         dest="offset_freq_khz",
         type=int,
-        default=int(default_tune_offset_hz()),
-        help=(
-            "Hz offset to baseband (legacy name). Default follows tune_offset_hz in config.json "
-            "[default: %(default)s]."
-        ),
+        default=None,
+        help="Hz offset to baseband (legacy name). Default follows tune_offset_hz in config.json.",
     )
     p.add_argument(
         "--samp-rate", dest="samp_rate", type=int, default=DEFAULT_SAMP_IN
@@ -464,7 +450,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "One-sided baseband LPF cutoff (Hz) before decimation. "
-            "Default: channel_lpf_hz from config.json next to this script."
+            "Default: channel_lpf_hz from config.json."
         ),
     )
     p.add_argument(
@@ -476,7 +462,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _run_gnuradio_legacy(options) -> int:
+def _run_gnuradio_legacy(options, cfg: dict[str, Any]) -> int:
     # Lazy import: only when --gr
     from gnuradio import blocks
     from gnuradio import filter as grfilter
@@ -520,7 +506,7 @@ def _run_gnuradio_legacy(options) -> int:
     ch = (
         float(options.channel_lpf_hz)
         if options.channel_lpf_hz is not None
-        else default_channel_lpf_hz()
+        else default_channel_lpf_hz(cfg)
     )
     tb = GetCh(
         options.input_filename,
@@ -545,6 +531,13 @@ def _run_gnuradio_legacy(options) -> int:
 def main() -> int:
     p = build_arg_parser()
     options = p.parse_args()
+    try:
+        cfg = load_config(apply_config_arg(options))
+    except (OSError, ValueError) as e:
+        print(f"Error: cannot read config: {e}", file=sys.stderr)
+        return 2
+    if options.offset_freq_khz is None:
+        options.offset_freq_khz = int(default_tune_offset_hz(cfg))
 
     try:
         import scipy  # noqa: F401
@@ -558,7 +551,7 @@ def main() -> int:
             return 1
 
     if options.gr:
-        return _run_gnuradio_legacy(options)
+        return _run_gnuradio_legacy(options, cfg)
 
     try:
         out = run_fast(
@@ -566,6 +559,7 @@ def main() -> int:
             options.offset_freq_khz,
             options.samp_rate,
             options.output_samp_rate,
+            cfg=cfg,
             channel_lpf_hz=options.channel_lpf_hz,
             channelizer=options.channelizer,
         )

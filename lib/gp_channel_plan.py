@@ -8,16 +8,14 @@ mix offsets, and optional channelize/SNR efficiency settings from config.json.
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from get_ch_bw_from_wav import channelizer_name
+from gp_config import CLIENT_DIR
 
 ArrayLike = TypeVar("ArrayLike")
-
-_CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _cfg_recordings_dir(cfg: dict[str, Any] | None) -> str | None:
@@ -30,32 +28,13 @@ def _cfg_recordings_dir(cfg: dict[str, Any] | None) -> str | None:
     return str(raw).strip()
 
 
-def recordings_root(
-    base_dir: str | None = None,
-    *,
-    cfg: dict[str, Any] | None = None,
-) -> str:
-    """Root for captures + per-freq products.
+def recordings_root(cfg: dict[str, Any]) -> str:
+    """Root for captures + per-freq products: config ``recordings_dir``, default ``recordings``.
 
-    Uses config ``recordings_dir`` when set (via ``cfg`` or ``load_config()``),
-    else ``<base_dir or client folder>/recordings``. Relative paths resolve against
-    ``base_dir`` (default: the client folder).
+    Relative paths resolve against the client folder.
     """
-    root_base = base_dir or _CLIENT_DIR
-    raw = _cfg_recordings_dir(cfg)
-    if raw is None and cfg is None:
-        try:
-            from gp_config import load_config
-
-            raw = _cfg_recordings_dir(load_config())
-        except (OSError, ValueError, TypeError, ImportError, json.JSONDecodeError):
-            raw = None
-    if raw:
-        path = os.path.expanduser(raw)
-        if not os.path.isabs(path):
-            path = os.path.join(root_base, path)
-        return os.path.abspath(path)
-    return os.path.join(root_base, "recordings")
+    path = os.path.expanduser(_cfg_recordings_dir(cfg) or "recordings")
+    return os.path.abspath(os.path.join(CLIENT_DIR, path))
 
 
 def freq_hz_dirname(freq_hz: float) -> str:
@@ -63,29 +42,20 @@ def freq_hz_dirname(freq_hz: float) -> str:
     return str(int(round(float(freq_hz))))
 
 
-def captures_dir(
-    base_dir: str | None = None,
-    *,
-    cfg: dict[str, Any] | None = None,
-) -> str:
+def captures_dir(cfg: dict[str, Any]) -> str:
     """``<recordings_root>/captures/`` — shared full-rate wideband WAV + ``_rx.json``.
 
     Multi-freq triggers share one LO capture; that file is not owned by any
     listen frequency, so it must not live under ``recordings/<freq_hz>/``.
     """
-    d = os.path.join(recordings_root(base_dir, cfg=cfg), "captures")
+    d = os.path.join(recordings_root(cfg), "captures")
     os.makedirs(d, exist_ok=True)
     return d
 
 
-def freq_recordings_dir(
-    freq_hz: float,
-    base_dir: str | None = None,
-    *,
-    cfg: dict[str, Any] | None = None,
-) -> str:
+def freq_recordings_dir(freq_hz: float, cfg: dict[str, Any]) -> str:
     """``<recordings_root>/<freq_hz>/`` for per-channel products (channel/audio/json)."""
-    d = os.path.join(recordings_root(base_dir, cfg=cfg), freq_hz_dirname(freq_hz))
+    d = os.path.join(recordings_root(cfg), freq_hz_dirname(freq_hz))
     os.makedirs(d, exist_ok=True)
     return d
 

@@ -29,12 +29,11 @@ from gp_channel_plan import (
 )
 from guardpolice_upload import apply_configured_file_cleanup, maybe_upload_after_processing
 from channel_level import channel_level_record, iq_peak_iq
-from gp_config import pluto_gain_db
+from gp_config import CLIENT_DIR, add_config_argument, apply_config_arg, load_config, pluto_gain_db
 from gp_snr import estimate_snr_db
 from recording_stem_epochs import stem_epochs_open_and_gnss
 
 logger = logging.getLogger(__name__)
-_CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Historical RTL PIN-diode search window (archive/find_pps_edge.py).
 DEFAULT_TAIL_SEC = 1.0
@@ -44,7 +43,7 @@ def _detect_marker_time(fname: str) -> dict[str, Any]:
     """Lazy-load archived RTL PPS template detector (Pluto path never calls this)."""
     import importlib.util
 
-    path = os.path.join(_CLIENT_DIR, "archive", "find_pps_edge.py")
+    path = os.path.join(CLIENT_DIR, "archive", "find_pps_edge.py")
     spec = importlib.util.spec_from_file_location("gp_archive_find_pps_edge", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load archived find_pps_edge from {path}")
@@ -173,7 +172,9 @@ def _pps_pulse_was_recorded(wav_path: str) -> bool | None:
     return None
 
 
-def _mix_hz_for_capture(wav_path: str, channel_freq_hz: float | None = None) -> float:
+def _mix_hz_for_capture(
+    wav_path: str, cfg: dict[str, Any], channel_freq_hz: float | None = None
+) -> float:
     """
     Frequency shift (Hz) to apply so ``channel_freq`` sits at 0 in the digitized
     baseband. Must match (channel_rf - rx_lo); equals config ``tune_offset_hz`` only if the
@@ -193,7 +194,7 @@ def _mix_hz_for_capture(wav_path: str, channel_freq_hz: float | None = None) -> 
             side,
         )
         return mix
-    fallback = float(default_tune_offset_hz())
+    fallback = float(default_tune_offset_hz(cfg))
     logger.warning(
         "channel mix: %.1f Hz (no %s; using config tune_offset_hz as legacy fallback)",
         fallback,
@@ -202,7 +203,7 @@ def _mix_hz_for_capture(wav_path: str, channel_freq_hz: float | None = None) -> 
     return fallback
 
 
-def _channels_hz_for_capture(wav_path: str) -> list[float]:
+def _channels_hz_for_capture(wav_path: str, cfg: dict[str, Any]) -> list[float]:
     m = _read_rx_sidecar(wav_path) or {}
     raw = m.get("channel_freqs_hz")
     if isinstance(raw, list) and raw:
@@ -211,7 +212,6 @@ def _channels_hz_for_capture(wav_path: str) -> list[float]:
     if ch is not None:
         return [float(ch)]
     try:
-        cfg = _app_config()
         from gp_channel_plan import resolve_freqs_mhz
 
         return [f * 1e6 for f in resolve_freqs_mhz(cfg)]
@@ -362,13 +362,13 @@ def _emit_channels_hz(
         return list(all_channels_hz)
     peaks: list[float] = []
     for ch_hz in all_channels_hz:
-        mix = _mix_hz_for_capture(wav_path, channel_freq_hz=ch_hz)
+        mix = _mix_hz_for_capture(wav_path, cfg, channel_freq_hz=ch_hz)
         peaks.append(
             _peak_snr_from_iq(
                 iq,
                 int(sample_rate),
                 mix,
-                channel_lpf_hz=float(popts.channel_lpf_hz or default_channel_lpf_hz()),
+                channel_lpf_hz=float(popts.channel_lpf_hz or default_channel_lpf_hz(cfg)),
                 fft_size=int(popts.snr_fft_size or 4096),
             )
         )
@@ -380,12 +380,6 @@ def _emit_channels_hz(
         ",".join(f"{f/1e6:.3f}" for f in hot),
     )
     return hot
-
-
-def _app_config() -> dict:
-    from gp_config import load_config
-
-    return load_config()
 
 
 def _sliding_max_leading(
@@ -470,8 +464,6 @@ def main() -> int:
     choices = ("DEBUG", "INFO", "WARNING", "ERROR")
     parser = argparse.ArgumentParser(description="Process a WAV capture: channel IQ, demod, upload.")
     parser.add_argument("-f", "--filename", type=str, required=True, help="Full-rate IQ WAV path.")
-    from gp_config import add_config_argument
-
     add_config_argument(parser)
     parser.add_argument(
         "--console-log-level",
@@ -497,9 +489,7 @@ def main() -> int:
     )
 
     args = parser.parse_args()
-    from gp_config import apply_config_arg, config_path
-
-    apply_config_arg(args)
+    cfg_path = apply_config_arg(args)
     lf_name = (
         args.processing_log_file.strip()
         or os.environ.get("GUARDPOLICE_PROCESSING_LOG", "").strip()
@@ -514,7 +504,14 @@ def main() -> int:
     )
 
     fname = args.filename
-    logger.info("process_recording starting for %s (config %s)", fname, config_path())
+    logger.info("process_recording starting for %s (config %s)", fname, cfg_path)
+
+    # The one config read for this capture: settings saved while it is processed apply to the next.
+    try:
+        cfg = load_config(cfg_path)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.error("config load failed; using defaults: %s", e)
+        cfg = {}
 
     rx_side = _read_rx_sidecar(fname) or {}
     try:
@@ -750,16 +747,10 @@ def main() -> int:
             stem,
         )
 
-    try:
-        cfg = _app_config()
-        popts = process_opts_from_cfg(cfg)
-    except (OSError, json.JSONDecodeError) as e:
-        logger.error("config load failed; using defaults: %s", e)
-        cfg = {}
-        popts = process_opts_from_cfg({})
+    popts = process_opts_from_cfg(cfg)
 
-    out_rate = int(popts.channel_out_rate_hz or default_channel_out_rate_hz())
-    all_channels_hz = _channels_hz_for_capture(fname)
+    out_rate = int(popts.channel_out_rate_hz or default_channel_out_rate_hz(cfg))
+    all_channels_hz = _channels_hz_for_capture(fname, cfg)
     if not all_channels_hz:
         all_channels_hz = [float(cfg.get("freq", 126.875)) * 1e6]
 
@@ -863,7 +854,7 @@ def main() -> int:
         logger.error("no channels to emit after SNR gate; aborting artifacts")
         return 1
 
-    lpf_hz = float(popts.channel_lpf_hz or default_channel_lpf_hz())
+    lpf_hz = float(popts.channel_lpf_hz or default_channel_lpf_hz(cfg))
     software_delay_s, software_chain = channelizer_delay(
         int(samplerate),
         out_rate,
@@ -880,14 +871,13 @@ def main() -> int:
     mixes: list[float] = []
     channel_meta: list[dict[str, Any]] = []
 
-    base_dir = _CLIENT_DIR
     rx_side_for_slice = rx_side
     for ch_hz in channels_hz:
-        out_dir = freq_recordings_dir(ch_hz, base_dir, cfg=cfg)
+        out_dir = freq_recordings_dir(ch_hz, cfg)
         channel_wav = os.path.join(out_dir, f"{stem}_channel.wav")
         audio_out = os.path.join(out_dir, f"{stem}_audio.wav")
         json_out = os.path.join(out_dir, f"{stem}.json")
-        mix_hz = _mix_hz_for_capture(fname, channel_freq_hz=ch_hz)
+        mix_hz = _mix_hz_for_capture(fname, cfg, channel_freq_hz=ch_hz)
         iq_ch, start_samp, end_samp = slice_iq_for_channel(
             iq,
             ch_hz,
@@ -923,7 +913,7 @@ def main() -> int:
             channelizer=popts.channelizer,
             sample_origin=int(start_samp),
         )
-        demod_from_100k_iq_in_memory(y_ch, out_rate, audio_out)
+        demod_from_100k_iq_in_memory(y_ch, out_rate, audio_out, cfg=cfg)
         channel_subtype = str(getattr(popts, "channel_iq_wav_subtype", "PCM_16") or "PCM_16")
         channel_iq_peak = iq_peak_iq(y_ch)
         # Measure before PCM16 write: that file is peak-normalized for xcorr.
@@ -993,7 +983,7 @@ def main() -> int:
             iq_ch,
             int(samplerate),
             mix_hz=float(mix_hz),
-            channel_lpf_hz=float(popts.channel_lpf_hz or default_channel_lpf_hz()),
+            channel_lpf_hz=float(popts.channel_lpf_hz or default_channel_lpf_hz(cfg)),
             fft_size=int(popts.snr_fft_size or 4096),
         )
         side_peaks = (rx_side_for_slice.get("channel_snr_peak_db") or {}) if rx_side_for_slice else {}
@@ -1064,6 +1054,7 @@ def main() -> int:
     upload_ok: bool | None = None
     for channel_wav, audio_out, meta in zip(channel_wavs, audio_outs, channel_meta):
         ok = maybe_upload_after_processing(
+            cfg=cfg,
             channel_iq_wav=channel_wav,
             audio_wav=audio_out,
             file_start_time=float(meta.get("iq_start_unix", file_start_time)),

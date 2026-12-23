@@ -6,6 +6,7 @@ Each receiver type is one module in this package that provides:
 - ``add_arguments(parser)``: add its command-line options.
 - ``run(args, ctx) -> int``: receive until stopped and return an exit code.
   ``args`` holds the host's options (``config``, ``log_level``) plus its own.
+  ``ctx["cfg"]`` is the loaded config and ``ctx["config_path"]`` its file.
   Set ``ctx["tap"]`` to the ``rx_monitor`` tap, if one is started, so the host
   can record why the run ended. Return ``EXIT_RESTART`` to be started again.
 

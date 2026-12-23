@@ -54,7 +54,6 @@ from iqwire import (
 )
 from pluto_ctl import (
     _DEFAULT_PRESETS_MHZ,
-    _load_config,
     _pluto_cfg,
     _zmq_req,
     ci16_le_to_stereo_pcm16,
@@ -74,12 +73,11 @@ from gp_channel_plan import (
     resolve_freqs_mhz,
     update_channel_activity,
 )
+from gp_config import CLIENT_DIR, load_config
 from gp_snr import estimate_snr_db_multi
 from receivers import EXIT_RESTART
 
 _log = logging.getLogger("guardpolice.receivers.pluto")
-#: Client folder: captures and process_recording.py live there, not in receivers/.
-_CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 #: Aircraft transmissions are a few seconds; a stuck mic or interferer must not grow RAM
 #: without bound (RX1+RX2 at 3 MS/s is ~25 MB per second held in memory).
@@ -708,6 +706,8 @@ def _trim_stream_hang_tail(
 def _write_capture_from_snapshot(
     snap: _CaptureSnapshot,
     *,
+    cfg: dict[str, Any],
+    cfg_path: str,
     args: argparse.Namespace,
     rx_lo_hz: float,
     channel_hz: float,
@@ -728,7 +728,7 @@ def _write_capture_from_snapshot(
         int(snap.iq_start_ns // 1_000_000_000) if timing_ok else int(open_unix)
     )
     gps_ns0 = int(snap.iq_start_ns) if timing_ok else None
-    out_dir = captures_dir(_CLIENT_DIR)
+    out_dir = captures_dir(cfg)
     wav_path = os.path.join(out_dir, f"{open_unix}_{t0_gps}.wav")
     n = ci16_le_to_stereo_pcm16(snap.iq, sample_rate, wav_path)
     rx2_path: str | None = None
@@ -881,20 +881,21 @@ def _write_capture_from_snapshot(
             snap.host_gps_reason,
         )
     if not args.no_process:
-        from gp_config import config_path
         from process_queue import max_concurrent_from_cfg, spawn_process_recording
 
-        script = os.path.join(_CLIENT_DIR, "lib", "process_recording.py")
-        cmd = [sys.executable, script, "-f", wav_path, "--config", config_path()]
+        script = os.path.join(CLIENT_DIR, "lib", "process_recording.py")
+        cmd = [sys.executable, script, "-f", wav_path, "--config", cfg_path]
         env = os.environ.copy()
-        env["GUARDPOLICE_CONFIG"] = config_path()
+        env["GUARDPOLICE_CONFIG"] = cfg_path
+        # Read again on purpose: process_max_concurrent may be edited while running and applies
+        # to the next recording. The job itself reads its settings when it starts.
         try:
-            cfg_lim = _load_config()
-        except Exception:
-            cfg_lim = {}
+            cfg_lim = load_config(cfg_path)
+        except (OSError, ValueError):
+            cfg_lim = cfg
         spawn_process_recording(
             cmd,
-            cwd=_CLIENT_DIR,
+            cwd=CLIENT_DIR,
             env=env,
             max_concurrent=max_concurrent_from_cfg(cfg_lim),
         )
@@ -904,6 +905,8 @@ def _write_capture_from_snapshot(
 def close_recording(
     state: StreamTrap,
     *,
+    cfg: dict[str, Any],
+    cfg_path: str,
     args: argparse.Namespace,
     rx_lo_hz: float,
     channel_hz: float,
@@ -949,6 +952,8 @@ def close_recording(
         return None
 
     write_kwargs = dict(
+        cfg=cfg,
+        cfg_path=cfg_path,
         args=args,
         rx_lo_hz=rx_lo_hz,
         channel_hz=channel_hz,
@@ -1101,8 +1106,6 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 
 def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
     from gp_config import (
-        apply_config_arg,
-        config_path,
         gps_serial_port,
         interferometer_section,
         pluto_ctl_port,
@@ -1111,16 +1114,16 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
         pluto_rx_port,
     )
 
-    cfg_path = apply_config_arg(args)
-    cfg = _load_config(cfg_path)
+    cfg = ctx["cfg"]
+    cfg_path = ctx["config_path"]
     pcfg = _pluto_cfg(cfg)
-    _log.info("using config %s", config_path())
+    _log.info("using config %s", cfg_path)
 
     rx_tap = None
     if args.monitor_port is None or args.monitor_port > 0:
         from rx_monitor import start_passive
 
-        rx_tap = start_passive(cfg, config_path(), port=args.monitor_port)
+        rx_tap = start_passive(cfg, cfg_path, port=args.monitor_port)
     ctx["tap"] = rx_tap
 
     def _phase(pid: str, state: str, detail: str = "") -> None:
@@ -1130,7 +1133,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
     def _restart_requested() -> bool:
         return rx_tap is not None and rx_tap.restart.is_set()
 
-    _phase("config", "running", config_path())
+    _phase("config", "running", cfg_path)
     cli_max_record_s = args.max_record_s
     args.max_record_s = resolve_max_record_s(args.max_record_s, cfg)
     _log.info("max_record_s=%.1f", args.max_record_s)
@@ -1220,7 +1223,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
     _phase(
         "config",
         "ok",
-        f"{os.path.basename(config_path())}: {', '.join(f'{f/1e6:.3f}' for f in plan.freqs_hz)} MHz, "
+        f"{os.path.basename(cfg_path)}: {', '.join(f'{f/1e6:.3f}' for f in plan.freqs_hz)} MHz, "
         f"LO {rx_lo_hz/1e6:.3f} MHz, {sample_rate/1e6:g} MS/s, gain {gain_db:g} dB, RX{rx_port}",
     )
     if rx_tap is not None:
@@ -1993,6 +1996,8 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                     )
                     close_recording(
                         state,
+                        cfg=cfg,
+                        cfg_path=cfg_path,
                         args=args,
                         rx_lo_hz=rx_lo_hz,
                         channel_hz=channel_hz,
@@ -2012,6 +2017,8 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
             _log.info("flushing Active on shutdown")
             close_recording(
                 state,
+                cfg=cfg,
+                cfg_path=cfg_path,
                 args=args,
                 rx_lo_hz=rx_lo_hz,
                 channel_hz=channel_hz,

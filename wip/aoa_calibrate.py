@@ -51,6 +51,7 @@ for _p in (_CLIENT_DIR, os.path.join(_CLIENT_DIR, "lib")):
 
 from aoa_direction import MAX_ABS_IMBALANCE_DB
 from aoa_offline_check import C_M_S, _circ_std, baseline_unit, enu_vector
+from gp_config import CLIENT_DIR
 
 _log = logging.getLogger("guardpolice.aoa_calibrate")
 
@@ -1308,7 +1309,7 @@ def _add_discover_opts(p: argparse.ArgumentParser) -> None:
 
 
 def _lookup_cache_dir() -> str:
-    return os.path.join(_CLIENT_DIR, "recordings", "aoa_cal", "tx_cache")
+    return os.path.join(CLIENT_DIR, "recordings", "aoa_cal", "tx_cache")
 
 
 def run_discover(args: argparse.Namespace, node: tuple[float, float, float]) -> dict[str, Any]:
@@ -1392,7 +1393,7 @@ def sidecar_node(cfg: dict[str, Any], *, max_age_s: float = 86400.0) -> tuple[fl
     """NMEA fix stamped into the newest capture ``_rx.json`` (the trap owns the GPS port while running)."""
     from gp_channel_plan import captures_dir
 
-    d = captures_dir(_CLIENT_DIR, cfg=cfg)
+    d = captures_dir(cfg)
     try:
         sides = [os.path.join(d, n) for n in os.listdir(d) if n.endswith("_rx.json")]
     except OSError:
@@ -1443,7 +1444,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
             print(f"  {s}")
         print("")
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = args.out or os.path.join(_CLIENT_DIR, "recordings", "aoa_cal", f"transmitters_{stamp}.json")
+    out = args.out or os.path.join(CLIENT_DIR, "recordings", "aoa_cal", f"transmitters_{stamp}.json")
     write_tx_file(out, rep)
     print(f"wrote {out}\nnext: python3 wip/aoa_calibrate.py plan --tx-file {out}")
     return 0
@@ -1630,7 +1631,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
     pull_port = int(pcfg.get("pull_port", 5563))
     connect = f"tcp://{bind_ip}:{pull_port}"
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out_dir = args.out_dir or os.path.join(_CLIENT_DIR, "recordings", "aoa_cal", stamp)
+    out_dir = args.out_dir or os.path.join(CLIENT_DIR, "recordings", "aoa_cal", stamp)
     os.makedirs(out_dir, exist_ok=True)
 
     ctl = _zmq_req(str(host), pluto_ctl_port(pcfg), rcv_ms=20_000)

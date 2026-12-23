@@ -24,6 +24,7 @@ import time
 from types import ModuleType
 from typing import Any
 
+# Everything else imports CLIENT_DIR from gp_config; this is only to make lib/ importable.
 _ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 for _sub in ("lib", "wip"):
     _p = os.path.join(_ROOT_DIR, _sub)
@@ -45,22 +46,16 @@ def _add_host_arguments(p: argparse.ArgumentParser) -> None:
     )
 
 
-def select_receiver(argv: list[str] | None = None) -> str:
-    """Receiver name: ``--receiver`` > config ``receiver`` > default.
+def select_receiver(argv: list[str] | None, cfg: dict[str, Any]) -> str:
+    """Receiver name: ``--receiver`` > config ``receiver`` > default."""
+    return _host_args(argv).receiver or cfg.get("receiver") or DEFAULT_RECEIVER
 
-    A missing or unreadable config selects the default, so ``--help`` works
-    before the node is configured; ``main`` reports the config error itself.
-    """
+
+def _host_args(argv: list[str] | None) -> argparse.Namespace:
+    """The options needed before the receiver, and so the full parser, is known."""
     pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     _add_host_arguments(pre)
-    args, _ = pre.parse_known_args(argv)
-    if args.receiver:
-        return args.receiver
-    try:
-        cfg = load_config(args.config)
-    except (OSError, ValueError):
-        return DEFAULT_RECEIVER
-    return cfg.get("receiver") or DEFAULT_RECEIVER
+    return pre.parse_known_args(argv)[0]
 
 
 def build_arg_parser(receiver: ModuleType) -> argparse.ArgumentParser:
@@ -89,23 +84,30 @@ def _record_exit(tap: Any, code: int, reason: str | None = None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A config error is reported after parsing, so --help works before the node is set up.
+    cfg: dict[str, Any] = {}
+    cfg_path = ""
+    cfg_error: Exception | None = None
     try:
-        receiver = load_receiver(select_receiver(argv))
+        cfg_path = apply_config_arg(_host_args(argv))
+        cfg = load_config(cfg_path)
+    except (OSError, ValueError) as e:
+        cfg_error = e
+    try:
+        receiver = load_receiver(select_receiver(argv, cfg))
     except ValueError as e:
         print(f"guardpolice_client: {e}", file=sys.stderr)
         return 2
     args = build_arg_parser(receiver).parse_args(argv)
-    try:
-        load_config(apply_config_arg(args))
-    except (OSError, ValueError) as e:
+    if cfg_error is not None:
         print(
-            f"guardpolice_client: cannot read config: {e}\n"
+            f"guardpolice_client: cannot read config: {cfg_error}\n"
             "Copy config_example.json to config.json and edit it, or pass -c FILE.",
             file=sys.stderr,
         )
         return 2
     configure_logging(console_level=getattr(logging, args.log_level))
-    ctx: dict[str, Any] = {"tap": None}
+    ctx: dict[str, Any] = {"cfg": cfg, "config_path": cfg_path, "tap": None}
 
     def _interrupt(*_):
         raise KeyboardInterrupt

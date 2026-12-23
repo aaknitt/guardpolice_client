@@ -8,10 +8,10 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from fractions import Fraction
+from typing import Any
 
 import numpy as np
 
@@ -23,7 +23,9 @@ from get_ch_bw_from_wav import (
     CHANNELIZERS,
     default_channelizer,
     default_tune_offset_hz,
+    DEFAULT_TUNE_OFFSET_HZ,
 )
+from gp_config import add_config_argument, apply_config_arg, load_config
 
 DEFAULT_INPUT_FILE = "recordings/1738526679.wav"
 DEFAULT_SAMP_IN = 2_400_000
@@ -33,30 +35,15 @@ DEFAULT_SAMP_IN = 2_400_000
 _AGC_MAX_GAIN_DEFAULT = 56.0
 
 
-def _config_path() -> str:
-    """Honor ``--config`` / ``GUARDPOLICE_CONFIG`` via gp_config; else local config.json."""
-    try:
-        from gp_config import config_path
-
-        return config_path()
-    except Exception:
-        return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
+def demod_section(cfg: dict[str, Any]) -> dict[str, Any]:
+    o = cfg.get("demod")
+    return o if isinstance(o, dict) else {}
 
 
-def _demod_config() -> dict:
-    try:
-        with open(_config_path()) as f:
-            o = json.load(f).get("demod", {})
-        return o if isinstance(o, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-
-def default_agc_max_gain() -> float:
+def default_agc_max_gain(o: dict[str, Any]) -> float:
     """
     Cap pre-envelope AGC (complex) when envelope_mode=aggressive (0.25/median).
     """
-    o = _demod_config()
     g = o.get("agc_max_gain", _AGC_MAX_GAIN_DEFAULT)
     try:
         return max(1.0, min(float(g), 10_000.0))
@@ -64,21 +51,19 @@ def default_agc_max_gain() -> float:
         return _AGC_MAX_GAIN_DEFAULT
 
 
-def default_envelope_mode() -> str:
+def default_envelope_mode(o: dict[str, Any]) -> str:
     """
     "slow" — RTLSDR-Airband-style: IIR of |x| then (env-lpf)/scale (no pre-|x| complex blow-up).
     "aggressive" — legacy: _agc2_loose on I/Q, then |x|.
     """
-    o = _demod_config()
     m = o.get("envelope_mode", "slow")
     if m in ("slow", "aggressive"):
         return str(m)
     return "slow"
 
 
-def default_envelope_iir_b() -> float:
+def default_envelope_iir_b(o: dict[str, Any]) -> float:
     """First-order IIR: y[n] = (1-b)*y[n-1] + b*x[n] on the magnitude envelope."""
-    o = _demod_config()
     try:
         b = float(o.get("envelope_iir_b", 0.005))
     except (TypeError, ValueError):
@@ -86,9 +71,8 @@ def default_envelope_iir_b() -> float:
     return max(1e-6, min(b, 0.5))
 
 
-def default_envelope_divisor() -> float:
+def default_envelope_divisor(o: dict[str, Any]) -> float:
     """Airband uses 1.5: (env - carr) / (carr * divisor)."""
-    o = _demod_config()
     try:
         d = float(o.get("envelope_divisor", 1.5))
     except (TypeError, ValueError):
@@ -96,13 +80,11 @@ def default_envelope_divisor() -> float:
     return max(0.1, min(d, 20.0))
 
 
-def default_fine_freq_correct() -> bool:
-    o = _demod_config()
+def default_fine_freq_correct(o: dict[str, Any]) -> bool:
     return bool(o.get("fine_freq_correct", True))
 
 
-def default_fine_freq_max_hz() -> float:
-    o = _demod_config()
+def default_fine_freq_max_hz(o: dict[str, Any]) -> float:
     try:
         v = float(o.get("fine_freq_max_hz", 2500.0))
     except (TypeError, ValueError):
@@ -110,12 +92,11 @@ def default_fine_freq_max_hz() -> float:
     return max(0.0, min(v, 12000.0))
 
 
-def default_fine_freq_method() -> str:
+def default_fine_freq_method(o: dict[str, Any]) -> str:
     """
     How to estimate residual offset before de-rotation: fft_peak, phase_median, or
     auto (FFT when possible, else amplitude-weighted phase / median).
     """
-    o = _demod_config()
     m = o.get("fine_freq_method", "auto")
     if m == "hybrid":
         m = "auto"
@@ -124,7 +105,7 @@ def default_fine_freq_method() -> str:
     return "auto"
 
 
-def default_enable_complex_dc_blocker() -> bool:
+def default_enable_complex_dc_blocker(o: dict[str, Any]) -> bool:
     """
     Pre-envelope complex moving-average subtract at 24 kHz.
 
@@ -132,7 +113,6 @@ def default_enable_complex_dc_blocker() -> bool:
     energy and distorts strong AM (raspy / “underwater”). Audio DC is already
     handled after the envelope. Keep available for A/B diagnosis only.
     """
-    o = _demod_config()
     return bool(o.get("enable_complex_dc_blocker", False))
 
 
@@ -148,11 +128,9 @@ _AUDIO_HEADROOM = 0.80
 _AUDIO_SOFT_TANH_REF = 26000.0
 
 
-def default_envelope_8k_hpf_hz(mode: str | None = None) -> float:
+def default_envelope_8k_hpf_hz(o: dict[str, Any], mode: str) -> float:
     """8 kHz HPF: gentler for slow (post-envelope IIR) vs aggressive (raw |x|)."""
-    m = (mode or default_envelope_mode()).lower()
-    o = _demod_config()
-    if m == "slow":
+    if mode == "slow":
         try:
             h = float(o.get("envelope_8k_hpf_hz", 50.0))
         except (TypeError, ValueError):
@@ -177,11 +155,11 @@ def _dc_blocker_cc(x: np.ndarray, width: int = 32) -> np.ndarray:
     return (x.real - ur) + 1j * (x.imag - ui)
 
 
-def _agc2_loose(x: np.ndarray, *, agc_max_gain: float | None = None) -> np.ndarray:
+def _agc2_loose(x: np.ndarray, *, agc_max_gain: float) -> np.ndarray:
     m = float(np.median(np.abs(x)))
     if m < 1e-9:
         return x
-    cap = float(agc_max_gain if agc_max_gain is not None else default_agc_max_gain())
+    cap = float(agc_max_gain)
     # 0.25: more headroom in complex than 0.3 before |x| (fewer edge clips on transients)
     g = 0.25 / m
     g = min(g, cap)
@@ -362,7 +340,7 @@ def _baseband_24k_to_audio_8k(
     x_24: np.ndarray,
     *,
     envelope_mode: str,
-    agc_max_gain: float | None,
+    agc_max_gain: float,
     envelope_iir_b: float,
     envelope_divisor: float,
     fine_freq_correct: bool,
@@ -404,6 +382,7 @@ def _baseband_24k_to_audio_8k(
 
 
 def _resolve_envelope_knobs(
+    o: dict[str, Any],
     envelope_mode: str | None,
     agc_max_gain: float | None,
     envelope_iir_b: float | None,
@@ -412,22 +391,23 @@ def _resolve_envelope_knobs(
     fine_freq_correct: bool | None,
     fine_freq_max_hz: float | None,
     fine_freq_method: str | None,
-) -> tuple[str, float | None, float, float, float, bool, float, str]:
-    m = (envelope_mode or default_envelope_mode()).lower()
+) -> tuple[str, float, float, float, float, bool, float, str]:
+    m = (envelope_mode or default_envelope_mode(o)).lower()
     if m not in ("slow", "aggressive"):
         m = "slow"
-    b = float(envelope_iir_b) if envelope_iir_b is not None else default_envelope_iir_b()
-    d = float(envelope_divisor) if envelope_divisor is not None else default_envelope_divisor()
-    h = float(hpf_8k_hz) if hpf_8k_hz is not None else default_envelope_8k_hpf_hz(m)
+    ag = float(agc_max_gain) if agc_max_gain is not None else default_agc_max_gain(o)
+    b = float(envelope_iir_b) if envelope_iir_b is not None else default_envelope_iir_b(o)
+    d = float(envelope_divisor) if envelope_divisor is not None else default_envelope_divisor(o)
+    h = float(hpf_8k_hz) if hpf_8k_hz is not None else default_envelope_8k_hpf_hz(o, m)
     h = max(0.0, min(h, 0.45 * float(AUDIO_RATE)))
-    ff = bool(fine_freq_correct) if fine_freq_correct is not None else default_fine_freq_correct()
-    fm = float(fine_freq_max_hz) if fine_freq_max_hz is not None else default_fine_freq_max_hz()
+    ff = bool(fine_freq_correct) if fine_freq_correct is not None else default_fine_freq_correct(o)
+    fm = float(fine_freq_max_hz) if fine_freq_max_hz is not None else default_fine_freq_max_hz(o)
     fm = max(0.0, min(fm, 12000.0))
-    fmeth = (fine_freq_method or default_fine_freq_method())
+    fmeth = (fine_freq_method or default_fine_freq_method(o))
     fmeth = fmeth if fmeth in ("auto", "fft_peak", "phase_median", "hybrid") else "auto"
     if fmeth == "hybrid":
         fmeth = "auto"
-    return m, agc_max_gain, b, d, h, ff, fm, fmeth
+    return m, ag, b, d, h, ff, fm, fmeth
 
 
 def run_fast(
@@ -437,6 +417,7 @@ def run_fast(
     channel_wav: str | None = None,
     channel_samp_rate: int = 100_000,
     *,
+    cfg: dict[str, Any],
     use_pcm16: bool = False,
     channel_lpf_hz: float | None = None,
     channelizer: str | None = None,
@@ -452,7 +433,7 @@ def run_fast(
 ) -> str:
     out_path = input_filename.replace(".wav", "_audio.wav")
     do_cc_dc = (
-        default_enable_complex_dc_blocker()
+        default_enable_complex_dc_blocker(demod_section(cfg))
         if enable_complex_dc_blocker is None
         else bool(enable_complex_dc_blocker)
     )
@@ -473,6 +454,7 @@ def run_fast(
             iq_ch,
             channel_samp_rate,
             out_path,
+            cfg=cfg,
             use_pcm16=use_pcm16,
             agc_max_gain=agc_max_gain,
             envelope_mode=envelope_mode,
@@ -495,7 +477,7 @@ def run_fast(
         samp_rate = fs_file
 
     ch = (
-        default_channel_lpf_hz()
+        default_channel_lpf_hz(cfg)
         if channel_lpf_hz is None
         else float(channel_lpf_hz)
     )
@@ -505,12 +487,12 @@ def run_fast(
         float(offset_freq_hz),
         CHANNEL_RATE,
         channel_lpf_hz=ch,
-        channelizer=channelizer or default_channelizer(),
+        channelizer=channelizer or default_channelizer(cfg),
     )
     if do_cc_dc:
         x = _dc_blocker_cc(x, 32)
     em, ag, b, d, hpf8, ff, fmax, fmeth = _resolve_envelope_knobs(
-        envelope_mode, agc_max_gain, envelope_iir_b, envelope_divisor, hpf_8k_hz,
+        demod_section(cfg), envelope_mode, agc_max_gain, envelope_iir_b, envelope_divisor, hpf_8k_hz,
         fine_freq_correct, fine_freq_max_hz, fine_freq_method,
     )
     a8k = _baseband_24k_to_audio_8k(
@@ -533,6 +515,7 @@ def demod_from_100k_iq_in_memory(
     channel_samp_rate: int,
     out_audio_path: str,
     *,
+    cfg: dict[str, Any],
     use_pcm16: bool = False,
     agc_max_gain: float | None = None,
     envelope_mode: str | None = None,
@@ -549,7 +532,7 @@ def demod_from_100k_iq_in_memory(
     no intermediate reads. Writes *_audio path when given a full path.
     """
     do_cc_dc = (
-        default_enable_complex_dc_blocker()
+        default_enable_complex_dc_blocker(demod_section(cfg))
         if enable_complex_dc_blocker is None
         else bool(enable_complex_dc_blocker)
     )
@@ -557,7 +540,7 @@ def demod_from_100k_iq_in_memory(
     if do_cc_dc:
         x = _dc_blocker_cc(x, 32)
     em, ag, b, d, hpf8, ff, fmax, fmeth = _resolve_envelope_knobs(
-        envelope_mode, agc_max_gain, envelope_iir_b, envelope_divisor, hpf_8k_hz,
+        demod_section(cfg), envelope_mode, agc_max_gain, envelope_iir_b, envelope_divisor, hpf_8k_hz,
         fine_freq_correct, fine_freq_max_hz, fine_freq_method,
     )
     a8k = _baseband_24k_to_audio_8k(
@@ -579,6 +562,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="AM demod from stereo IQ WAV — fast (SciPy) by default, GNU Radio with --gr."
     )
+    add_config_argument(p)
     p.add_argument(
         "-f",
         "--input-filename",
@@ -591,11 +575,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--offset-freq-khz",
         dest="offset_freq_khz",
         type=int,
-        default=int(default_tune_offset_hz()),
-        help=(
-            "Mixer offset in Hz (legacy flag name). Default: tune_offset_hz from config.json "
-            "[default: %(default)s]."
-        ),
+        default=None,
+        help="Mixer offset in Hz (legacy flag name). Default: tune_offset_hz from config.json.",
     )
     p.add_argument(
         "--samp-rate", dest="samp_rate", type=int, default=DEFAULT_SAMP_IN
@@ -695,7 +676,7 @@ def _run_gnuradio_legacy(options) -> int:
         def __init__(
             self,
             input_filename="recordings/1738526679.wav",
-            offset_freq_khz=int(default_tune_offset_hz()),
+            offset_freq_khz=int(DEFAULT_TUNE_OFFSET_HZ),
             samp_rate=2_400_000,
         ):
             gr.top_block.__init__(self, "Not titled yet", catch_exceptions=True)
@@ -801,6 +782,13 @@ def _run_gnuradio_legacy(options) -> int:
 def main() -> int:
     p = build_arg_parser()
     options = p.parse_args()
+    try:
+        cfg = load_config(apply_config_arg(options))
+    except (OSError, ValueError) as e:
+        print(f"Error: cannot read config: {e}", file=sys.stderr)
+        return 2
+    if options.offset_freq_khz is None:
+        options.offset_freq_khz = int(default_tune_offset_hz(cfg))
 
     try:
         import scipy  # noqa: F401
@@ -829,6 +817,7 @@ def main() -> int:
             options.samp_rate,
             channel_wav=options.channel_wav,
             channel_samp_rate=options.channel_samp_rate,
+            cfg=cfg,
             use_pcm16=options.pcm16,
             channel_lpf_hz=options.channel_lpf_hz,
             channelizer=options.channelizer,

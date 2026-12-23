@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from gp_config import add_config_argument, apply_config_arg, load_config, pluto_gain_db
+from gp_config import CLIENT_DIR, add_config_argument, apply_config_arg, load_config, pluto_gain_db
 from gp_logging import configure_logging
 from level_cal import (
     local_adsb_available,
@@ -48,7 +48,6 @@ from level_cal import (
 
 _log = logging.getLogger("guardpolice.level_cal_app")
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-_CLIENT_DIR = os.path.dirname(_THIS_DIR)
 _HTML_PATH = os.path.join(_THIS_DIR, "level_cal.html")
 
 
@@ -256,7 +255,7 @@ class CalApp:
         )
         cmd = [
             sys.executable,
-            os.path.join(_CLIENT_DIR, "guardpolice_client.py"),
+            os.path.join(CLIENT_DIR, "guardpolice_client.py"),
             "-c",
             cfg_path,
             "--freq-mhz",
@@ -270,7 +269,7 @@ class CalApp:
         log_f = open(log_path, "a", encoding="utf-8")
         self.proc = subprocess.Popen(
             cmd,
-            cwd=_CLIENT_DIR,
+            cwd=CLIENT_DIR,
             env=env,
             stdout=log_f,
             stderr=subprocess.STDOUT,
@@ -580,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging()
     cfg_path = apply_config_arg(args)
     if not os.path.isfile(cfg_path):
-        fallback = os.path.join(_CLIENT_DIR, "config_pluto.json")
+        fallback = os.path.join(CLIENT_DIR, "config_pluto.json")
         if os.path.isfile(fallback):
             cfg_path = fallback
         else:

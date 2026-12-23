@@ -9,7 +9,8 @@ import sys
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 
-_REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from gp_config import CLIENT_DIR
+
 DEFAULT_LOG_REL_DIR = "logfile"
 DEFAULT_LOG_FILENAME = "guardpolice.log"
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
@@ -72,7 +73,7 @@ def configure_logging(
 
     rel = os.environ.get("GUARDPOLICE_LOG_REL_DIR", DEFAULT_LOG_REL_DIR).strip() or DEFAULT_LOG_REL_DIR
     log_dir_abs = (
-        os.path.abspath(os.path.join(_REPO_DIR, rel))
+        os.path.abspath(os.path.join(CLIENT_DIR, rel))
         if log_dir is None
         else os.path.abspath(log_dir)
     )
@@ -102,4 +103,4 @@ def configure_logging(
 def repo_log_dir(default_rel: str | None = None) -> str:
     rel = (default_rel or os.environ.get("GUARDPOLICE_LOG_REL_DIR", DEFAULT_LOG_REL_DIR)).strip()
     rel = rel or DEFAULT_LOG_REL_DIR
-    return os.path.abspath(os.path.join(_REPO_DIR, rel))
+    return os.path.abspath(os.path.join(CLIENT_DIR, rel))

@@ -13,7 +13,7 @@ config.json
 config.json.*
 config_*.json
 !config_example.json
-!config_schema.json
+!lib/config_schema.json
 .tmp-*.json
 
 # Captures and plots

@@ -94,7 +94,7 @@ def test_bad_config_is_a_clean_error(node, tmp_path, capsys):
 
 def test_receiver_finds_client_folder():
     assert pluto._CLIENT_DIR == ROOT
-    assert os.path.isfile(os.path.join(pluto._CLIENT_DIR, "process_recording.py"))
+    assert os.path.isfile(os.path.join(pluto._CLIENT_DIR, "lib", "process_recording.py"))
 
 
 def test_example_config_is_valid_and_does_not_upload():

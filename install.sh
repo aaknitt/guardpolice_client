@@ -228,7 +228,7 @@ write_config() {
   (cd "$DIR" && .venv/bin/python - <<'PY'
 import json, os, sys
 
-sys.path.insert(0, os.getcwd())
+sys.path.insert(0, os.path.join(os.getcwd(), "lib"))
 from config_editor import semantic_errors
 
 env = os.environ

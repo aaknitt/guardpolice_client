@@ -884,7 +884,7 @@ def _write_capture_from_snapshot(
         from gp_config import config_path
         from process_queue import max_concurrent_from_cfg, spawn_process_recording
 
-        script = os.path.join(_CLIENT_DIR, "process_recording.py")
+        script = os.path.join(_CLIENT_DIR, "lib", "process_recording.py")
         cmd = [sys.executable, script, "-f", wav_path, "--config", config_path()]
         env = os.environ.copy()
         env["GUARDPOLICE_CONFIG"] = config_path()

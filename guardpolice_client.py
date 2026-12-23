@@ -24,6 +24,12 @@ import time
 from types import ModuleType
 from typing import Any
 
+_ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+for _sub in ("lib", "wip"):
+    _p = os.path.join(_ROOT_DIR, _sub)
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 from gp_config import add_config_argument, apply_config_arg, load_config
 from gp_logging import configure_logging
 from receivers import DEFAULT_RECEIVER, EXIT_RESTART, RECEIVERS, load_receiver

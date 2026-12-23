@@ -49,6 +49,9 @@ from aoa_offline_check import C_M_S, _circ_std, baseline_unit, enu_vector
 
 _log = logging.getLogger("guardpolice.aoa_calibrate")
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_LIB_DIR = os.path.join(os.path.dirname(_THIS_DIR), "lib")
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
 
 DEFAULT_BAND_MHZ = (118.0, 137.0)
 NOAA_WX_MHZ = (162.400, 162.425, 162.450, 162.475, 162.500, 162.525, 162.550)

@@ -82,12 +82,10 @@ rm -rf ~/guardpolice_client    # also deletes your recordings and settings
 |---|---|
 | `guardpolice_client.py` | Main program: loads the config and runs the selected receiver |
 | `receivers/` | One module per receiver type |
-| `process_recording.py`, `guardpolice_upload.py` | Channel extraction, demodulation and upload of each recording |
-| `rx_monitor.py`, `config_editor.py` | Node web page |
-| `level_cal_app.py`, `aoa_calibrate.py` | Calibration tools |
+| `lib/` | Processing, upload, GPS, web monitor and calibration modules |
 | `tests/` | Unit tests |
 | `docs/` | Receiver reference |
-| `wip/` | Unfinished work and plans |
+| `wip/` | Unfinished work, AoA interferometer tools and plans |
 | `archive/` | Superseded code, kept for reference |
 
 **Adding a receiver type:** write a module in `receivers/` with `add_arguments()` and `run()`, list it in `RECEIVERS`, and select it with `"receiver": "<name>"` in the config. [receivers/\_\_init\_\_.py](receivers/__init__.py) describes the interface. Only `pluto` exists today, and its SNR trigger and PPS timing code is still inside `receivers/pluto.py`.

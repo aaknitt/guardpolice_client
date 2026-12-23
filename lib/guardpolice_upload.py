@@ -340,6 +340,9 @@ def _direction_report(
     """This node's direction estimate, or ``None`` (logged) when uncalibrated or rejected."""
     if not rx2_wav or not interferometer:
         return None
+    _wip = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wip")
+    if _wip not in sys.path:
+        sys.path.append(_wip)
     from aoa_direction import direction_from_wavs
 
     try:

@@ -40,6 +40,10 @@ def test_schema_covers_node_config_keys() -> None:
         assert path in fields
     for path, f in fields.items():
         assert f.get("x-apply") in ("live", "next_recording", "restart", "monitor"), path
+        if f.get("x-mlat-warning"):
+            assert f.get("x-advanced") is True, f"{path} has x-mlat-warning but is not x-advanced"
+    for removed in ("upload.node_id", "upload.send_rx2", "pluto.rx_channels", "interferometer.spacing_m"):
+        assert removed not in fields
 
 
 def test_check_value_types_and_ranges() -> None:
@@ -69,7 +73,7 @@ def test_save_writes_backup_keeps_unknown_keys_and_classifies(cfg_file, tmp_path
     res, new = ed.save({
         "pluto.gain_db": {"old": 50, "new": 40},
         "pluto.sample_rate_hz": {"old": 3000000, "new": 2048000},
-        "upload.node_id": {"old": "n1", "new": "n2"},
+        "upload.timeout_s": {"old": None, "new": 90},
         "monitor.bind": {"old": None, "new": ["localhost", "tailnet"]},
     })
     assert res["ok"], res
@@ -77,7 +81,7 @@ def test_save_writes_backup_keeps_unknown_keys_and_classifies(cfg_file, tmp_path
         "restart": ["pluto.sample_rate_hz"],
         "live": ["pluto.gain_db"],
         "monitor": ["monitor.bind"],
-        "next_recording": ["upload.node_id"],
+        "next_recording": ["upload.timeout_s"],
     }
     assert "s3cret" not in json.dumps(res)
     disk = json.loads(cfg_file.read_text())

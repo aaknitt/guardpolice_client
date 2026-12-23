@@ -43,6 +43,11 @@
  .field.dirty .lab{color:#9cf} .field.err .lab{color:#f77} .ferr{color:#f77;font-size:12px}
  .badge{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;margin-left:6px;vertical-align:1px}
  .b-live{background:#1f4a2a;color:#9e9}.b-restart{background:#4a3a12;color:#fd8}.b-next_recording{background:#1f3a5a;color:#9cf}.b-monitor{background:#3d2a55;color:#d9f}
+ .b-adv{background:#2c2c2c;color:#aaa}.b-mlat{background:#5a3210;color:#fc6;border:1px solid #8a4f1a}
+ .mlat-warn{color:#fc6;font-size:12px;margin-top:3px}
+ #cfgtop{padding:10px 10px 0;max-width:1100px;display:flex;align-items:center;gap:12px}
+ #cfgtop label{display:flex;align-items:center;gap:6px;cursor:pointer;color:#ccc;user-select:none}
+ #tab-config:not(.show-adv) .adv,#tab-config:not(.show-adv) .adv-only{display:none}
  .unit{color:#888;margin-left:4px} .default{color:#777;font-size:12px;margin-left:6px}
  #cfgfoot{position:sticky;bottom:0;background:#151515;border-top:1px solid #333;max-height:40vh;overflow:auto}
  #cfgbar{padding:8px 10px;display:flex;gap:10px;align-items:center}
@@ -100,6 +105,7 @@ Gain sweep: if the floor rises about 1 dB per dB of gain while coherence stays h
 </section>
 
 <section id=tab-config>
+ <div id=cfgtop><label><input type=checkbox id=showadv> Show advanced settings</label><span class=dim>Most nodes only need the settings shown by default.</span></div>
  <div id=cfg>Loading…</div>
  <div id=cfgfoot><div id=cfgbar><button id=savebtn class=primary disabled>Save</button><button id=discardbtn disabled>Discard changes</button>
   <span id=cfgcount class=dim>No changes</span><span class=dim id=cfgpath style="margin-left:auto"></span></div>
@@ -270,22 +276,28 @@ function fieldHtml(path,f){
   else input=`<input type=text id=${id} value="${esc(Array.isArray(v)?v.join(', '):'')}">`+unit}
  else if(t.includes('number')||t.includes('integer')){input=`<input type=number id=${id} step=${t.includes('integer')?1:'any'} ${f.minimum!=null?'min='+f.minimum:''} ${f.maximum!=null?'max='+f.maximum:''} value="${v==null?'':esc(v)}" placeholder="${nullable(f)?'blank = automatic':''}">`+unit}
  else input=`<input type=text id=${id} value="${esc(v??'')}" placeholder="${nullable(f)?'blank = none':''}">`;
- return `<div class=field id=${id}__row><div class=lab>${esc(f.title||path)}${badge(f['x-apply'])}</div><div>${input}${f.description?`<div class=desc>${esc(f.description)}</div>`:''}<div class=ferr id=${id}__err></div></div></div>`}
+ const adv=!!f['x-advanced'];const mlat=!!f['x-mlat-warning'];
+ const badges=badge(f['x-apply'])+(adv?'<span class="badge b-adv">advanced</span>':'')+(mlat?'<span class="badge b-mlat">MLAT</span>':'');
+ const mlatNote=mlat?'<div class=mlat-warn>Warning: changing this can affect MLAT timing/results with other receivers.</div>':'';
+ return `<div class="field${adv?' adv':''}" id=${id}__row><div class=lab>${esc(f.title||path)}${badges}</div><div>${input}${f.description?`<div class=desc>${esc(f.description)}</div>`:''}${mlatNote}<div class=ferr id=${id}__err></div></div></div>`}
 function objHtml(obj,prefix){let h='';
  for(const [k,f] of Object.entries(obj.properties||{})){const path=prefix+k;
   if(f.type==='object')h+=`<fieldset><legend>${esc(f.title||k)}</legend>${objHtml(f,path+'.')}</fieldset>`;
   else{fieldsByPath[path]=f;h+=fieldHtml(path,f)}}
  return h}
+function hasBasic(f){if(f.type==='object')return Object.values(f.properties||{}).some(hasBasic);return !f['x-advanced']}
 function unchangedDefault(path,value){const f=fieldsByPath[path];return !(path in cfgView.values)&&(value===undefined||JSON.stringify(value)===JSON.stringify(f.default)||
  (f.default===undefined&&(value===''||(Array.isArray(value)&&!value.length))))}
 function renderConfig(){fieldsByPath={};const sch=cfgView.schema;const props=sch.properties||{};let h='';
  const groups=sch['x-groups']||[...new Set(Object.values(props).map(p=>p['x-group']||'Other'))];
  for(const g of groups){const keys=Object.keys(props).filter(k=>(props[k]['x-group']||'Other')===g);if(!keys.length)continue;
+  const advOnly=!keys.some(k=>hasBasic(props[k]));
   let body='';for(const k of keys){const f=props[k];if(f.type==='object')body+=objHtml(f,k+'.');else{fieldsByPath[k]=f;body+=fieldHtml(k,f)}}
-  h+=`<div class="group open"><h3>${esc(g)}</h3><div class=body>${body}</div></div>`}
+  h+=`<div class="group open${advOnly?' adv-only':''}"><h3>${esc(g)}${advOnly?'<span class="badge b-adv">advanced</span>':''}</h3><div class=body>${body}</div></div>`}
  $('cfg').innerHTML=h;$('cfgpath').textContent=cfgView.path;
  document.querySelectorAll('.group>h3').forEach(e=>e.onclick=()=>e.parentElement.classList.toggle('open'));
  $('cfg').oninput=$('cfg').onchange=refreshDirty;refreshDirty()}
+$('showadv').onchange=e=>$('tab-config').classList.toggle('show-adv',e.target.checked);
 function readField(path){const f=fieldsByPath[path];const id='f_'+path.replace(/\./g,'__');const t=types(f);
  if(f['x-secret']){const clr=$(id+'__clear');if(clr&&clr.checked)return{set:true,value:null};const s=$(id).value;return s?{set:true,value:s}:{set:false}}
  if(t.includes('array')&&f['x-choices']){const out=[...document.querySelectorAll('.'+id)].filter(e=>e.checked).map(e=>e.dataset.choice);

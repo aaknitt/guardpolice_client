@@ -291,7 +291,7 @@
       "title": "Receive-chain delays",
       "type": "object",
       "properties": {
-        "feedline_length_m": {"title": "Antenna coax length", "type": "number", "minimum": 0, "maximum": 1000, "x-unit": "m", "x-apply": "next_recording"},
+        "feedline_length_m": {"title": "Antenna coax length", "type": "number", "minimum": 0, "maximum": 1000, "x-unit": "m", "x-apply": "next_recording", "x-advanced": true},
         "feedline_velocity_factor": {"title": "Coax velocity factor", "description": "0.66 solid PE (RG-58, RG-213), 0.85 foam (LMR-400).", "type": "number", "minimum": 0.3, "maximum": 1, "x-apply": "next_recording", "x-advanced": true, "x-mlat-warning": true},
         "extra_installation_delay_s": {"title": "Extra installation delay", "description": "LNA, preselector, bias-tee group delay.", "type": "number", "minimum": -0.01, "maximum": 0.01, "x-unit": "s", "x-apply": "next_recording", "x-advanced": true, "x-mlat-warning": true},
         "hardware_delay_s": {"title": "SDR hardware delay", "type": "number", "minimum": -0.01, "maximum": 0.01, "x-unit": "s", "x-apply": "next_recording", "x-advanced": true, "x-mlat-warning": true},

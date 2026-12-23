@@ -7,7 +7,7 @@ The client runs on a Raspberry Pi next to a software-defined radio. It watches o
 ## What you need
 
 - **Raspberry Pi** with Raspberry Pi OS Bookworm or later (other Debian 12+ systems should also work)
-- **LibreSDR** running the [plutoplus-gps-timing](https://github.com/aaknitt/plutoplus-gps-timing/releases/latest) firmware. Set this up first; the installer below does not touch the radio
+- **PlutoSDR / LibreSDR** running our **custom GPS-timing firmware** — flash the [latest release](https://github.com/aaknitt/plutoplus-gps-timing/releases/latest) first. Stock firmware will not work, and the installer below does not touch the radio. See the [About page](https://theguardpolice.com/about) for details on the specific hardware unit this works with
 - **GPS receiver** with a USB serial connection to the Pi (time and position) and a 1PPS output wired to the radio (sample timing)
 - **Airband antenna**
 - Optional: an ADS-B receiver on the same Pi (readsb or dump1090) to attach nearby aircraft to each recording

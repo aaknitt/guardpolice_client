@@ -9,12 +9,14 @@
 # restarts the service. An existing config.json is never changed.
 #
 # Options (with curl, put them after "bash -s --"):
-#   --yes          no questions; use defaults (upload stays off)
-#   --no-service   do not install or start the systemd user service
+#   --yes            no questions; use defaults (upload stays off)
+#   --no-service     do not install or start the systemd user service
+#   --config PATH    use an existing config.json instead of creating one
 # Environment:
-#   GP_DIR         install folder (default ~/guardpolice_client)
-#   GP_BRANCH      git branch (default main for a new install, else the current one)
-#   GP_REPO        git URL to clone
+#   GP_DIR           install folder (default ~/guardpolice_client)
+#   GP_BRANCH        git branch (default main for a new install, else the current one)
+#   GP_REPO          git URL to clone
+#   GP_CONFIG        same as --config
 
 set -euo pipefail
 
@@ -23,6 +25,7 @@ REPO=${GP_REPO:-https://github.com/aaknitt/guardpolice_client.git}
 ASSUME_YES=0
 WANT_SERVICE=1
 NEED_REBOOT=0
+CONFIG_FILE=${GP_CONFIG:-}
 
 say()  { printf '\n==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -102,6 +105,124 @@ guess_adsb_json() {
   done
 }
 
+# Probes 192.168.2.1, pluto.local, ARP neighbors, and local /24 subnets for pluto_ctld (:5562).
+discover_radio() {
+  "$DIR/.venv/bin/python" - <<'PY' 2>/dev/null || true
+import concurrent.futures, ipaddress, json, socket, subprocess
+import zmq
+
+PORT = 5562
+
+def tcp_open(ip, timeout=0.35):
+    try:
+        with socket.create_connection((ip, PORT), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+def is_pluto(ip):
+    if not tcp_open(ip):
+        return None
+    ctx = zmq.Context.instance()
+    sock = ctx.socket(zmq.REQ)
+    sock.setsockopt(zmq.LINGER, 0)
+    sock.RCVTIMEO = 1000
+    sock.SNDTIMEO = 1000
+    try:
+        sock.connect(f"tcp://{ip}:{PORT}")
+        sock.send_string("ping")
+        data = json.loads(sock.recv_string())
+        if isinstance(data, dict):
+            return ip
+    except Exception:
+        pass
+    finally:
+        sock.close()
+    return None
+
+def probe_many(ips):
+    found = []
+    if not ips:
+        return found
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
+        for res in ex.map(is_pluto, ips):
+            if res and res not in found:
+                found.append(res)
+    return found
+
+# 1. Fast candidates: default USB gadget IP, mDNS pluto.local, and ARP neighbors.
+fast = ["192.168.2.1"]
+try:
+    for info in socket.getaddrinfo("pluto.local", PORT, socket.AF_INET, socket.SOCK_STREAM):
+        ip = info[4][0]
+        if ip not in fast:
+            fast.append(ip)
+except OSError:
+    pass
+try:
+    out = subprocess.check_output(["ip", "-4", "neigh", "show"], text=True, timeout=2)
+    for line in out.splitlines():
+        parts = line.split()
+        if parts and parts[-1] not in ("FAILED", "INCOMPLETE"):
+            ip = parts[0]
+            if ip not in fast:
+                fast.append(ip)
+except Exception:
+    pass
+
+found = probe_many(fast)
+
+# 2. If nothing responded, scan local /24 subnets.
+if not found:
+    seen = set(fast)
+    local_ips = set()
+    scan = []
+    try:
+        out = subprocess.check_output(
+            ["ip", "-4", "-o", "addr", "show", "scope", "global"], text=True, timeout=2
+        )
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            iface = ipaddress.IPv4Interface(parts[3])
+            local_ips.add(str(iface.ip))
+            net = iface.network
+            if net.prefixlen < 24:
+                net = ipaddress.IPv4Network(f"{iface.ip}/24", strict=False)
+            if net.num_addresses <= 256:
+                for host in net.hosts():
+                    s = str(host)
+                    if s not in seen and s not in local_ips:
+                        seen.add(s)
+                        scan.append(s)
+    except Exception:
+        pass
+    found = probe_many(scan)
+
+for ip in found:
+    print(ip)
+PY
+}
+
+install_existing_config() {
+  local src="$1"
+  src="${src/#\~/$HOME}"
+  [ -f "$src" ] || die "config file not found: $src"
+  "$DIR/.venv/bin/python" - "$src" <<'PY' || die "invalid JSON in $src"
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+if not isinstance(data, dict):
+    sys.exit(1)
+PY
+  if [ "$src" != "$DIR/config.json" ] && ! [ "$src" -ef "$DIR/config.json" ]; then
+    cp "$src" "$DIR/config.json"
+  fi
+  chmod 600 "$DIR/config.json"
+  say "Using config from $src"
+}
+
 # Writes config.json from the example and the GP_* answers; fails if they do not fit together.
 write_config() {
   (cd "$DIR" && .venv/bin/python - <<'PY'
@@ -137,15 +258,34 @@ PY
 }
 
 configure() {
+  if [ -n "$CONFIG_FILE" ]; then
+    install_existing_config "$CONFIG_FILE"
+    return
+  fi
   if [ -e "$DIR/config.json" ]; then
     say "Keeping the existing config.json"
     return
   fi
   say "Creating config.json"
-  local suffix
-  suffix=$(cut -c1-4 /etc/machine-id 2>/dev/null || echo 0000)
-  GP_NODE=$(ask "Name for this node" "$(hostname)-$suffix")
-  GP_RADIO=$(ask "Radio IP address" "192.168.2.1")
+  if have_tty; then
+    local existing=""
+    existing=$(ask "Path to an existing config.json (leave empty to create one)" "")
+    if [ -n "$existing" ]; then
+      install_existing_config "$existing"
+      return
+    fi
+  fi
+  GP_NODE=$(hostname)
+  local discovered default_radio="192.168.2.1"
+  echo "Searching for radio on USB and local network..."
+  discovered=$(discover_radio)
+  if [ -n "$discovered" ]; then
+    default_radio=$(printf '%s\n' "$discovered" | head -n 1)
+    echo "Found radio at: $(printf '%s' "$discovered" | tr '\n' ' ')"
+  else
+    echo "No radio found on port 5562 (using default $default_radio)."
+  fi
+  GP_RADIO=$(ask "Radio IP address" "$default_radio")
   GP_GPS=$(ask "USB GPS serial device" "$(guess_gps_port)")
   GP_ADSB=$(guess_adsb_json)
   GP_UPLOAD=n
@@ -241,13 +381,20 @@ finish() {
 }
 
 main() {
-  local arg here before
-  for arg in "$@"; do
-    case "$arg" in
+  local orig_args=("$@") here before
+  while [ $# -gt 0 ]; do
+    case "$1" in
       --yes) ASSUME_YES=1 ;;
       --no-service) WANT_SERVICE=0 ;;
-      *) die "unknown option: $arg (options: --yes, --no-service)" ;;
+      --config)
+        [ $# -ge 2 ] || die "--config requires a file path"
+        CONFIG_FILE=$2
+        shift
+        ;;
+      --config=*) CONFIG_FILE=${1#--config=} ;;
+      *) die "unknown option: $1 (options: --yes, --no-service, --config PATH)" ;;
     esac
+    shift
   done
   check_system
   USER_NAME=$(id -un)
@@ -266,7 +413,7 @@ main() {
     fetch_code
     # The update may have changed this script; continue with the new one.
     if [ -n "$here" ] && [ "$before" != "$(git -C "$DIR" rev-parse HEAD)" ]; then
-      GP_UPDATED=1 exec bash "$DIR/install.sh" "$@"
+      GP_UPDATED=1 exec bash "$DIR/install.sh" "${orig_args[@]}"
     fi
   fi
   install_python

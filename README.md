@@ -22,7 +22,7 @@ On the Pi, as your normal user (not root):
 curl -fsSL https://raw.githubusercontent.com/aaknitt/guardpolice_client/main/install.sh | bash
 ```
 
-The script installs the system and Python packages, downloads this repository to `~/guardpolice_client`, asks a few questions to create `config.json`, and installs a systemd user service that starts at boot. To read it before running it, open [install.sh](install.sh).
+The script installs the system and Python packages, downloads this repository to `~/guardpolice_client`, asks a few questions to create `config.json` (or accepts `--config /path/to/config.json` to reuse an existing one), and installs a systemd user service that starts at boot. To read it before running it, open [install.sh](install.sh).
 
 ### Uploading
 
@@ -66,7 +66,6 @@ Edit `config.json` or use the web page's Config tab. [config_example.json](confi
 | `pluto.gain_db` | Receiver gain |
 | `gps_serial_port` | USB GPS device |
 | `upload.enabled`, `upload.bearer_token` | Turn uploads on, and the API key to use |
-| `upload.node_id` | Your node's name |
 | `rx_delay.feedline_length_m` | Antenna coax length, so its delay can be subtracted |
 
 ## Uninstall

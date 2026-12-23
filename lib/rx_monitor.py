@@ -26,8 +26,8 @@ sweep, talking to the radio through the stock IIO daemon (pyadi-iio). Radio
 address, sample rate, gain, LO (from the listen frequencies) and port come
 from the same config file as the trap; flags override them::
 
-    python3 rx_monitor.py -c ./config_pluto.json      # then open http://localhost:8780/
-    python3 rx_monitor.py -c ./config_pluto.json --lo-mhz 121.1 --gain 50 --bind tailnet
+    python3 lib/rx_monitor.py -c ./config_pluto.json      # then open http://localhost:8780/
+    python3 lib/rx_monitor.py -c ./config_pluto.json --lo-mhz 121.1 --gain 50 --bind tailnet
 
 The standalone monitor cannot share the radio with guardpolice_client.py /
 level_cal_app.py / aoa_calibrate.py and refuses to start while they run. The

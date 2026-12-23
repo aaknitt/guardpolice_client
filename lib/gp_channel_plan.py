@@ -17,7 +17,7 @@ from get_ch_bw_from_wav import channelizer_name
 
 ArrayLike = TypeVar("ArrayLike")
 
-_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _cfg_recordings_dir(cfg: dict[str, Any] | None) -> str | None:
@@ -38,10 +38,10 @@ def recordings_root(
     """Root for captures + per-freq products.
 
     Uses config ``recordings_dir`` when set (via ``cfg`` or ``load_config()``),
-    else ``<base_dir or package>/recordings``. Relative paths resolve against
-    ``base_dir`` (default: this package directory).
+    else ``<base_dir or client folder>/recordings``. Relative paths resolve against
+    ``base_dir`` (default: the client folder).
     """
-    root_base = base_dir or _THIS_DIR
+    root_base = base_dir or _CLIENT_DIR
     raw = _cfg_recordings_dir(cfg)
     if raw is None and cfg is None:
         try:

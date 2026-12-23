@@ -52,7 +52,7 @@ Upload is controlled by config → `upload.enabled`. See `config_example.json` f
 Each node calibrates its own channel level against ADS-B-identified aircraft. Stop any running trap first; the radio serves one stream.
 
 ```bash
-python3 level_cal_app.py -c ./config_pluto.json
+python3 lib/level_cal_app.py -c ./config_pluto.json
 # open http://127.0.0.1:8765/
 ```
 
@@ -114,7 +114,7 @@ Per listen frequency under `recordings/<freq_hz>/` (integer Hz, e.g. `126875000/
 | `<stem>.json` | Processing/upload timing; points at `full_rate_wav` / `rx_sidecar` |
 | `<stem>_channel_rx2.wav` | Dual-antenna only: RX2 channelized with the identical filter chain, scaled by RX1's peak so relative amplitude is preserved (FLOAT if RX2 would clip) |
 
-Dual-antenna captures also write `captures/<open>_<t0>_rx2.wav`; `_rx.json` then has `iq_channels: 2`, `iq_rx2_wav` and the `interferometer` block. Detection/SNR and MLAT use RX1 only. Field check before trusting bearings: `python3 aoa_offline_check.py recordings/<freq>/*_channel_rx2.wav --target LAT,LON,ALT_M`.
+Dual-antenna captures also write `captures/<open>_<t0>_rx2.wav`; `_rx.json` then has `iq_channels: 2`, `iq_rx2_wav` and the `interferometer` block. Detection/SNR and MLAT use RX1 only. Field check before trusting bearings: `python3 wip/aoa_offline_check.py recordings/<freq>/*_channel_rx2.wav --target LAT,LON,ALT_M`.
 
 ### Dual-antenna phase calibration (ground transmitters)
 
@@ -122,13 +122,13 @@ The node estimates direction itself (`aoa_direction.py`): it measures the RX2-vs
 
 ```bash
 # 1. Find FM broadcast (FCC) and ASOS/AWOS (FAA) transmitters around the node's GPS fix
-python3 aoa_calibrate.py discover            # writes recordings/aoa_cal/transmitters_<stamp>.json
+python3 wip/aoa_calibrate.py discover            # writes recordings/aoa_cal/transmitters_<stamp>.json
 # 2. Which of them work for this spacing (no radio needed)
-python3 aoa_calibrate.py plan --tx-file recordings/aoa_cal/transmitters_<stamp>.json
+python3 wip/aoa_calibrate.py plan --tx-file recordings/aoa_cal/transmitters_<stamp>.json
 # 3. Stop guardpolice_client.py (the radio serves one stream), then record + fit + save
-python3 aoa_calibrate.py capture --tx-file recordings/aoa_cal/transmitters_<stamp>.json --fit-azimuth --write-config
+python3 wip/aoa_calibrate.py capture --tx-file recordings/aoa_cal/transmitters_<stamp>.json --fit-azimuth --write-config
 # 4. Optional: refit a saved capture with other options
-python3 aoa_calibrate.py solve recordings/aoa_cal/<stamp>/manifest.json --fit-azimuth --write-config
+python3 wip/aoa_calibrate.py solve recordings/aoa_cal/<stamp>/manifest.json --fit-azimuth --write-config
 ```
 
 Calibration is run by hand. Its result lives in `config.json` and every capture's raw measurements stay in `recordings/aoa_cal/<stamp>/manifest.json`, so a later `solve` can refit without the radio. `plan` and `capture` also take `--discover` to skip the separate step.

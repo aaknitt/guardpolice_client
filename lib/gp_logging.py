@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 
-_REPO_DIR = os.path.dirname(os.path.abspath(__file__))
+_REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LOG_REL_DIR = "logfile"
 DEFAULT_LOG_FILENAME = "guardpolice.log"
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024

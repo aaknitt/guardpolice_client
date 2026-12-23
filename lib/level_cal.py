@@ -40,7 +40,7 @@ GAIN_HOT_PEAK_DBFS = -3.0
 GAIN_COLD_PEAK_DBFS = -18.0
 GAIN_DECIDE_AFTER = 3
 
-_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def utc_now_iso() -> str:
@@ -52,7 +52,7 @@ def utc_now_iso() -> str:
 
 
 def default_sessions_root() -> str:
-    return os.path.join(_THIS_DIR, "recordings_level_cal")
+    return os.path.join(_CLIENT_DIR, "recordings_level_cal")
 
 
 def atomic_write_json(path: str, obj: Any) -> None:
@@ -846,7 +846,7 @@ def load_range_calibration(cfg: dict[str, Any]) -> dict[str, Any] | None:
     explicit = str((up or {}).get("level_calibration") or "").strip()
     paths: list[str] = []
     if explicit:
-        path = explicit if os.path.isabs(explicit) else os.path.join(_THIS_DIR, explicit)
+        path = explicit if os.path.isabs(explicit) else os.path.join(_CLIENT_DIR, explicit)
         paths = [path]
     else:
         paths = _calibration_candidates(str((up or {}).get("node_id") or "") or None)

@@ -34,6 +34,7 @@ from gp_snr import estimate_snr_db
 from recording_stem_epochs import stem_epochs_open_and_gnss
 
 logger = logging.getLogger(__name__)
+_CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Historical RTL PIN-diode search window (archive/find_pps_edge.py).
 DEFAULT_TAIL_SEC = 1.0
@@ -43,7 +44,7 @@ def _detect_marker_time(fname: str) -> dict[str, Any]:
     """Lazy-load archived RTL PPS template detector (Pluto path never calls this)."""
     import importlib.util
 
-    path = os.path.join(os.path.dirname(__file__), "archive", "find_pps_edge.py")
+    path = os.path.join(_CLIENT_DIR, "archive", "find_pps_edge.py")
     spec = importlib.util.spec_from_file_location("gp_archive_find_pps_edge", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load archived find_pps_edge from {path}")
@@ -879,7 +880,7 @@ def main() -> int:
     mixes: list[float] = []
     channel_meta: list[dict[str, Any]] = []
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+    base_dir = _CLIENT_DIR
     rx_side_for_slice = rx_side
     for ch_hz in channels_hz:
         out_dir = freq_recordings_dir(ch_hz, base_dir, cfg=cfg)

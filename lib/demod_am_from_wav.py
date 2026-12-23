@@ -40,7 +40,7 @@ def _config_path() -> str:
 
         return config_path()
     except Exception:
-        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
 
 
 def _demod_config() -> dict:

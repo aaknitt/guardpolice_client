@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0
 """Localhost GUI for per-site received-level calibration.
 
-  python3 level_cal_app.py -c ./config_pluto.json
+  python3 lib/level_cal_app.py -c ./config_pluto.json
   then open http://127.0.0.1:8765/
 """
 
@@ -48,6 +48,7 @@ from level_cal import (
 
 _log = logging.getLogger("guardpolice.level_cal_app")
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_CLIENT_DIR = os.path.dirname(_THIS_DIR)
 _HTML_PATH = os.path.join(_THIS_DIR, "level_cal.html")
 
 
@@ -255,7 +256,7 @@ class CalApp:
         )
         cmd = [
             sys.executable,
-            os.path.join(_THIS_DIR, "guardpolice_client.py"),
+            os.path.join(_CLIENT_DIR, "guardpolice_client.py"),
             "-c",
             cfg_path,
             "--freq-mhz",
@@ -269,7 +270,7 @@ class CalApp:
         log_f = open(log_path, "a", encoding="utf-8")
         self.proc = subprocess.Popen(
             cmd,
-            cwd=_THIS_DIR,
+            cwd=_CLIENT_DIR,
             env=env,
             stdout=log_f,
             stderr=subprocess.STDOUT,
@@ -579,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging()
     cfg_path = apply_config_arg(args)
     if not os.path.isfile(cfg_path):
-        fallback = os.path.join(_THIS_DIR, "config_pluto.json")
+        fallback = os.path.join(_CLIENT_DIR, "config_pluto.json")
         if os.path.isfile(fallback):
             cfg_path = fallback
         else:

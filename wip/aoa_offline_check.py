@@ -16,7 +16,7 @@ std of ~10-15 deg or less is a go; scattered residuals mean multipath, a wrong
 
 Example::
 
-  python3 aoa_offline_check.py recordings/126875000/*_channel_rx2.wav \\
+  python3 wip/aoa_offline_check.py recordings/126875000/*_channel_rx2.wav \\
       --target 43.21,-88.05,3500
 """
 

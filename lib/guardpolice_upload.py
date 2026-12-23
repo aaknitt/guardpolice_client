@@ -19,7 +19,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
-_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 _log = logging.getLogger(__name__)
 

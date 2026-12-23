@@ -12,8 +12,9 @@ import os
 from typing import Any
 
 _log = logging.getLogger("guardpolice.config")
-_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-_DEFAULT_CONFIG = os.path.join(_THIS_DIR, "config.json")
+#: Client folder (the parent of lib/), where config.json lives.
+CLIENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_DEFAULT_CONFIG = os.path.join(CLIENT_DIR, "config.json")
 _OVERRIDE: str | None = None
 
 
@@ -24,7 +25,7 @@ def default_config_path() -> str:
 def config_path(explicit: str | None = None) -> str:
     """
     Resolve config path: explicit arg > in-process override > GUARDPOLICE_CONFIG >
-    ``config.json`` next to this package.
+    ``config.json`` in the client folder.
     """
     if explicit:
         return os.path.abspath(os.path.expanduser(str(explicit)))
@@ -60,7 +61,7 @@ def add_config_argument(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="FILE",
         help=(
-            "Config JSON path (default: ./config.json next to these scripts, "
+            "Config JSON path (default: config.json in the client folder, "
             "or GUARDPOLICE_CONFIG if set)"
         ),
     )

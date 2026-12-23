@@ -1,0 +1,336 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>GP monitor</title>
+<style>
+ body{margin:0;background:#111;color:#ddd;font:13px system-ui,sans-serif}
+ nav{display:flex;gap:4px;align-items:center;padding:6px 10px;background:#0b0b0b;border-bottom:1px solid #333;position:sticky;top:0;z-index:5}
+ nav .title{font-weight:bold;margin-right:12px} nav .tab{padding:4px 12px;border-radius:4px;cursor:pointer;color:#aaa}
+ nav .tab.on{background:#2a2a2a;color:#fff} nav .right{margin-left:auto;color:#999;font-size:12px}
+ header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:6px 10px;background:#1c1c1c}
+ header label{display:flex;gap:4px;align-items:center}
+ input,select,button{background:#222;color:#eee;border:1px solid #444;border-radius:3px;padding:2px 5px;font:inherit}
+ input[type=number]{width:80px} button{cursor:pointer} button.primary{background:#2d4f7c;border-color:#4a76b0} button.danger{background:#6b2b22;border-color:#a54a3d}
+ button:disabled{opacity:.5;cursor:default}
+ .banner{padding:6px 10px;display:none} #banner{background:#243;color:#cfc} #offline{background:#522;color:#fcc} #restartbar{background:#4a3a12;color:#fe9}
+ section{display:none} section.on{display:block}
+ #wrap{position:relative;padding:0 10px}
+ canvas{display:block;width:100%;background:#000;margin-top:4px}
+ #stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;padding:6px 10px;font-family:ui-monospace,monospace;font-size:12px}
+ .bad{color:#f66;font-weight:bold}.warn{color:#fc6}.ok{color:#8d8}.dim{color:#888}
+ #sweep{padding:6px 10px;font-family:ui-monospace,monospace;font-size:12px}
+ #sweep table{border-collapse:collapse} #sweep td,#sweep th{padding:1px 10px;text-align:right;border-bottom:1px solid #333}
+ .k1{color:#5af}.k2{color:#fa5}.kc{color:#6d6}.kt{color:#ee5}
+ #hint{color:#999;padding:0 10px 10px;max-width:1100px}
+ #nospec{padding:30px 10px;color:#aaa;display:none}
+ .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:10px;padding:10px}
+ .card{background:#1a1a1a;border:1px solid #2c2c2c;border-radius:6px;padding:8px 12px}
+ .card h3{margin:0 0 6px;font-size:13px;color:#bbb;text-transform:uppercase;letter-spacing:.04em}
+ .phase{display:flex;gap:8px;padding:3px 0;align-items:baseline} .phase .icon{width:16px;text-align:center}
+ .phase .detail{color:#999;font-size:12px}
+ .kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-family:ui-monospace,monospace;font-size:12px}
+ .kv div:nth-child(odd){color:#999} .kv div{overflow-wrap:anywhere}
+ #events,.evlist{font-family:ui-monospace,monospace;font-size:12px;max-height:420px;overflow:auto}
+ #events div,.evlist div{padding:1px 0;border-bottom:1px solid #222;white-space:pre-wrap}
+ .lv-WARNING{color:#fc6}.lv-ERROR,.lv-CRITICAL{color:#f77}
+ #cfg{padding:10px;max-width:1100px}
+ .group{background:#1a1a1a;border:1px solid #2c2c2c;border-radius:6px;margin-bottom:10px}
+ .group>h3{margin:0;padding:8px 12px;font-size:13px;color:#ddd;cursor:pointer;user-select:none}
+ .group>h3::before{content:'▸ ';color:#777} .group.open>h3::before{content:'▾ '}
+ .group .body{display:none;padding:0 12px 8px} .group.open .body{display:block}
+ fieldset{border:1px solid #2c2c2c;border-radius:4px;margin:6px 0;padding:4px 10px} legend{color:#aaa}
+ .field{display:grid;grid-template-columns:260px 1fr;gap:4px 12px;padding:5px 0;border-bottom:1px solid #222;align-items:start}
+ .field:last-child{border-bottom:0} .field .lab{padding-top:3px} .field .desc{color:#888;font-size:12px;margin-top:2px}
+ .field input[type=text],.field input[type=password]{width:280px} .field input[type=number]{width:140px}
+ .field.dirty .lab{color:#9cf} .field.err .lab{color:#f77} .ferr{color:#f77;font-size:12px}
+ .badge{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;margin-left:6px;vertical-align:1px}
+ .b-live{background:#1f4a2a;color:#9e9}.b-restart{background:#4a3a12;color:#fd8}.b-next_recording{background:#1f3a5a;color:#9cf}.b-monitor{background:#3d2a55;color:#d9f}
+ .unit{color:#888;margin-left:4px} .default{color:#777;font-size:12px;margin-left:6px}
+ #cfgfoot{position:sticky;bottom:0;background:#151515;border-top:1px solid #333;max-height:40vh;overflow:auto}
+ #cfgbar{padding:8px 10px;display:flex;gap:10px;align-items:center}
+ #pending{font-family:ui-monospace,monospace;font-size:12px;padding:0 10px}
+ #cfgmsg{padding:0 10px;white-space:pre-wrap}
+</style></head><body>
+<nav>
+ <span class=title>GP monitor <span id=node class=dim></span></span>
+ <span class=tab data-tab=status>Status</span><span class=tab data-tab=spectrum>Spectrum</span><span class=tab data-tab=config>Config</span>
+ <span class=right id=role></span>
+</nav>
+<div id=offline class=banner>Not connected. If the receiver is restarting this page reconnects by itself.</div>
+<div id=restartbar class=banner><span id=restarttxt></span> <button id=restartbtn class=danger>Restart receiver now</button></div>
+
+<section id=tab-status>
+ <div class=cards>
+  <div class=card><h3>Startup</h3><div id=phases></div></div>
+  <div class=card><h3>Live</h3><div id=live class=kv></div></div>
+  <div class=card id=prevcard style="display:none"><h3>Previous run</h3><div id=prev></div></div>
+  <div class=card><h3>Web monitor</h3><div id=web class=kv></div></div>
+  <div class=card style="grid-column:1/-1"><h3>Recent messages</h3><div id=events></div></div>
+ </div>
+</section>
+
+<section id=tab-spectrum>
+<header>
+ <label class=ctl>LO MHz <input id=lo type=number step=0.001></label>
+ <label class=ctl>Rate <select id=rate>
+  <option value=1000000>1.0 MS/s</option><option value=2000000>2.0 MS/s</option><option value=3000000>3.0 MS/s</option>
+  <option value=6000000>6.0 MS/s</option><option value=10000000>10 MS/s</option><option value=20000000>20 MS/s</option></select></label>
+ <label class=ctl>Gain RX1 <input id=g0 type=number min=-1 max=73 step=1></label>
+ <label class=ctl>RX2 <input id=g1 type=number min=-1 max=73 step=1></label>
+ <label class=ctl><input id=link type=checkbox checked>link</label>
+ <label class=ctl>AGC <select id=agc><option>manual</option><option>slow_attack</option><option>fast_attack</option><option>hybrid</option></select></label>
+ <label>Avg <input id=avg type=range min=0 max=0.95 step=0.05></label>
+ <label>dB <input id=dbmin type=number step=5 value=-110> to <input id=dbmax type=number step=5 value=-20></label>
+ <button id=auto>auto range</button>
+ <label>Waterfall <select id=wfsel><option value=0>RX1</option><option value=1>RX2</option><option value=2>both</option></select></label>
+ <label>Marker BW kHz <input id=mbw type=number step=1 value=10></label>
+ <button id=sweepbtn class=ctl>gain sweep</button>
+ <span class=ctl>presets:</span>
+ <button class="pre ctl" data-f=121.5>121.5</button><button class="pre ctl" data-f=126.875>126.875</button>
+ <button class="pre ctl" data-f=125.35>125.35</button><button class="pre ctl" data-f=123.7>123.7</button><button class="pre ctl" data-f=162.4>162.4 WX</button>
+</header>
+<div id=banner class=banner></div>
+<div id=nospec>No spectrum yet: the receiver only streams once its clock has locked to GPS PPS. See the Status tab.</div>
+<div id=wrap><canvas id=spec height=300></canvas><canvas id=wf0 height=260></canvas><canvas id=wf1 height=260></canvas></div>
+<div id=stats></div>
+<div id=sweep></div>
+<div id=hint>Click the spectrum or waterfall to drop a measurement marker; shift-click to also retune the LO there (standalone mode only).
+<span class=k1>RX1</span> / <span class=k2>RX2</span> power in dBFS per FFT bin; <span class=kc>green</span> = RX1/RX2 coherence (right axis 0&ndash;1); <span class=kt>yellow</span> = receiver listen frequencies.
+With one antenna teed to both inputs, noise that comes in through the antenna is coherent (near 1); each receiver's own noise is not (near 0).
+High coherence across empty spectrum means the floor is external (antenna, feedline, nearby RFI) and more gain will not help.
+Gain sweep: if the floor rises about 1 dB per dB of gain while coherence stays high, the external noise dominates; if coherence stays low, the radio's own noise dominates and an LNA ahead of the tee would help.</div>
+</section>
+
+<section id=tab-config>
+ <div id=cfg>Loading…</div>
+ <div id=cfgfoot><div id=cfgbar><button id=savebtn class=primary disabled>Save</button><button id=discardbtn disabled>Discard changes</button>
+  <span id=cfgcount class=dim>No changes</span><span class=dim id=cfgpath style="margin-left:auto"></span></div>
+ <div id=pending></div>
+ <div id=cfgmsg></div></div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function post(path,obj){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-GP-Monitor':'1'},body:JSON.stringify(obj||{})}).then(r=>r.json())}
+const APPLY_TXT={live:'live',restart:'restart',next_recording:'next recording',monitor:'web monitor'};
+function badge(a){return a?`<span class="badge b-${a}">${APPLY_TXT[a]||a}</span>`:''}
+function ago(t,now){if(!t)return'';const s=Math.max(0,Math.round((now||Date.now()/1000)-t));return s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'}
+function clock(t){return t?new Date(t*1000).toLocaleTimeString():''}
+
+// ---------- tabs ----------
+let tab=null;
+function showTab(t){tab=t;document.querySelectorAll('nav .tab').forEach(e=>e.classList.toggle('on',e.dataset.tab===t));
+ document.querySelectorAll('section').forEach(e=>e.classList.toggle('on',e.id==='tab-'+t));
+ if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);
+ if(t==='config'&&!cfgView)loadConfig()}
+document.querySelectorAll('nav .tab').forEach(e=>e.onclick=()=>showTab(e.dataset.tab));
+
+// ---------- status ----------
+let status=null,startedSeen=null;
+const ICON={ok:'<span class=ok>✓</span>',running:'<span class=warn>…</span>',failed:'<span class=bad>✗</span>',skipped:'<span class=dim>–</span>',pending:'<span class=dim>○</span>'};
+function renderStatus(s){
+ $('node').textContent=s.host?'· '+s.host:'';
+ $('role').textContent=s.role==='trap'?`receiver pid ${s.pid}, up ${ago(s.started,s.now).replace(' ago','')}`:'standalone monitor (receiver not running)';
+ $('phases').innerHTML=s.phases.map(p=>`<div class=phase><span class=icon>${ICON[p.state]||''}</span><span>${esc(p.title)}<div class=detail>${esc(p.detail)}${p.time?' · '+clock(p.time):''}</div></span></div>`).join('');
+ const L=s.live||{};const rows=[];
+ const add=(k,v,cls)=>{if(v!==undefined&&v!==null&&v!=='')rows.push(`<div>${k}</div><div class="${cls||''}">${esc(v)}</div>`)};
+ add('mode',L.mode,L.mode==='Active'?'warn':'');
+ add('clock (xo)',L.xo_state,L.xo_state==='LOCKED'?'ok':'warn');
+ add('PPS',L.pps,L.pps&&L.pps.startsWith('ok')?'ok':'warn');
+ add('GPS',L.gps,L.gps&&L.gps.startsWith('A')?'ok':'warn');
+ add('LO',L.lo_mhz!=null?L.lo_mhz.toFixed(4)+' MHz':null);
+ add('gain',L.gain_db!=null?L.gain_db+' dB':null);
+ add('trigger',L.threshold_db!=null?L.threshold_db+' dB':null);
+ if(L.snr_db)add('channel SNR',Object.entries(L.snr_db).map(([f,v])=>`${f} ${v.toFixed(1)} dB`).join('   '));
+ add('blocks',L.blocks);
+ add('recordings',L.recordings!=null?`${L.recordings}${L.last_recording?' (last '+ago(L.last_recording,s.now)+')':''}`:null);
+ if(L.xo_raw)add('xo_status',JSON.stringify(L.xo_raw));
+ if(L.updated)add('updated',ago(L.updated,s.now));
+ $('live').innerHTML=rows.join('')||'<div class=dim>nothing yet</div><div></div>';
+ const pe=s.previous_exit;const receiving=s.phases.some(p=>p.id==='receiving'&&p.state==='ok');
+ $('prevcard').style.display=pe&&!receiving?'':'none';
+ if(pe){let h=`<div>Ended ${clock(pe.time)} (${ago(pe.time,s.now)}), exit code ${pe.code}${pe.phase?' during <b>'+esc(pe.phase)+'</b>':''}</div>`;
+  if(pe.reason)h+=`<div class=bad>${esc(pe.reason)}</div>`;
+  if(pe.events&&pe.events.length)h+=`<div class=evlist style="max-height:200px;margin-top:6px">${pe.events.map(e=>`<div class="lv-${e.level}">${clock(e.time)} ${esc(e.msg)}</div>`).join('')}</div>`;
+  $('prev').innerHTML=h}
+ const w=s.web||{};
+ $('web').innerHTML=`<div>listening on</div><div>${(w.urls||[]).map(esc).join('<br>')||'—'}</div><div>configured</div><div>${esc((w.bind||[]).join(', '))} port ${w.port}</div>`+
+  (w.waiting&&w.waiting.length?`<div>waiting for</div><div class=warn>${esc(w.waiting.join(', '))} (retrying)</div>`:'')+
+  Object.entries(w.errors||{}).map(([a,e])=>`<div>${esc(a)}</div><div class=bad>${esc(e)}</div>`).join('');
+ $('events').innerHTML=(s.events||[]).slice().reverse().map(e=>`<div class="lv-${e.level}">${clock(e.time)} ${esc(e.msg)}</div>`).join('');
+ const rn=(s.config&&s.config.restart_needed)||[];
+ $('restartbar').style.display=rn.length&&s.role==='trap'?'block':'none';
+ $('restarttxt').textContent='Saved changes need a receiver restart: '+rn.join(', ');
+}
+async function pollStatus(){
+ try{const r=await fetch('/status',{cache:'no-store'});const s=await r.json();$('offline').style.display='none';
+  if(startedSeen&&s.started!==startedSeen&&cfgView&&!dirtyCount())loadConfig();
+  startedSeen=s.started;status=s;renderStatus(s)}
+ catch(e){$('offline').style.display='block'}
+ setTimeout(pollStatus,tab==='status'?1000:3000)}
+$('restartbtn').onclick=()=>{if(!confirm('Restart the receiver? An open recording is closed first, and receiving stops until the radio has locked to PPS again.'))return;
+ post('/restart').then(r=>{if(!r.ok)alert(r.error||'restart refused')})};
+
+// ---------- spectrum ----------
+let frame=null,lastSeq=-1,passive=null;
+function setv(obj){post('/set',obj)}
+$('lo').onchange=e=>setv({lo_hz:parseFloat(e.target.value)*1e6});
+$('rate').onchange=e=>setv({rate_hz:parseFloat(e.target.value)});
+$('g0').onchange=e=>{const v=parseFloat(e.target.value);setv($('link').checked?{gain0:v,gain1:v}:{gain0:v})};
+$('g1').onchange=e=>{const v=parseFloat(e.target.value);setv($('link').checked?{gain0:v,gain1:v}:{gain1:v})};
+$('agc').onchange=e=>setv({agc:e.target.value});
+$('avg').oninput=e=>setv({avg:parseFloat(e.target.value)});
+$('mbw').onchange=e=>setv({marker_bw_hz:parseFloat(e.target.value)*1e3});
+document.querySelectorAll('.pre').forEach(b=>b.onclick=()=>{const f=parseFloat(b.dataset.f)*1e6;setv({lo_hz:f-400e3,marker_hz:f})});
+$('auto').onclick=()=>{if(!frame)return;const s=frame.stats;const lo=Math.min(s.floor0,s.floor1??s.floor0);
+ const all=frame.psd0.concat(frame.psd1||[]);const hi=Math.max(...all);$('dbmin').value=Math.floor((lo-10)/5)*5;$('dbmax').value=Math.ceil((hi+5)/5)*5};
+$('sweepbtn').onclick=()=>{$('sweep').textContent='sweeping gain (about 20 s)...';post('/sweep').then(pollSweep)};
+function pollSweep(){fetch('/sweep').then(r=>r.json()).then(r=>{if(!r||r.pending){setTimeout(pollSweep,700);return}showSweep(r)})}
+function showSweep(r){if(r.error){$('sweep').textContent='sweep failed: '+r.error;return}
+ let h=`<b>Gain sweep at LO ${(r.lo_hz/1e6).toFixed(3)} MHz</b> (floor = median dBFS per bin)<table><tr><th>gain</th><th class=k1>RX1 floor</th><th class=k1>&Delta;</th><th class=k2>RX2 floor</th><th class=k2>&Delta;</th><th class=kc>noise coh</th><th>ADC peak</th></tr>`;
+ r.rows.forEach((x,i)=>{const p=r.rows[i-1];const d0=p?(x.floor0-p.floor0).toFixed(1)+' / '+(x.gain-p.gain)+' dB':'';const d1=p?(x.floor1-p.floor1).toFixed(1):'';
+  h+=`<tr><td>${x.gain}</td><td>${x.floor0}</td><td>${d0}</td><td>${x.floor1}</td><td>${d1}</td><td>${x.coh}</td><td class=${x.peak_fs>=0.99?'bad':x.peak_fs>0.7?'warn':''}>${x.peak_fs}</td></tr>`});
+ $('sweep').innerHTML=h+'</table>'}
+function xToHz(cv,ev){const r=cv.getBoundingClientRect();const fx=(ev.clientX-r.left)/r.width;return frame.lo_hz+(fx-0.5)*frame.rate_hz}
+['spec','wf0','wf1'].forEach(id=>$(id).addEventListener('click',ev=>{if(!frame)return;const f=xToHz($(id),ev);
+ if(ev.shiftKey&&!passive)setv({lo_hz:Math.round(f/1e3)*1e3,marker_hz:f});else setv({marker_hz:f})}));
+function cmap(v){v=Math.max(0,Math.min(1,v));const r=Math.min(255,Math.max(0,255*(1.6*v-0.6)*1.7)),g=Math.min(255,Math.max(0,255*(Math.sin(Math.PI*v)*0.9+(v>0.85?(v-0.85)*6:0)))),b=Math.min(255,Math.max(0,255*(0.5+0.5*Math.sin(Math.PI*(v*1.5-0.25)))*(v<0.75?1:Math.max(0,1-(v-0.75)*4))));return[r,g,b]}
+const lut=[...Array(256).keys()].map(i=>cmap(i/255));
+function sizeCanvas(cv){const w=cv.clientWidth;if(cv.width!==w){cv.width=w;return true}return false}
+function drawSpec(){const cv=$('spec');sizeCanvas(cv);const c=cv.getContext('2d');const W=cv.width,H=cv.height;
+ const lo=parseFloat($('dbmin').value),hi=parseFloat($('dbmax').value);c.fillStyle='#000';c.fillRect(0,0,W,H);
+ c.strokeStyle='#2a2a2a';c.fillStyle='#888';c.font='11px monospace';
+ for(let d=Math.ceil(lo/10)*10;d<=hi;d+=10){const y=H-(d-lo)/(hi-lo)*H;c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();c.fillText(d+' dBFS',4,y-2)}
+ const f0=frame.lo_hz-frame.rate_hz/2,step=frame.rate_hz>4e6?1e6:frame.rate_hz>1.5e6?250e3:100e3;
+ for(let f=Math.ceil(f0/step)*step;f<f0+frame.rate_hz;f+=step){const x=(f-f0)/frame.rate_hz*W;c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();c.fillText((f/1e6).toFixed(3),x+2,H-4)}
+ const n=frame.psd0.length;
+ const line=(arr,col,fn)=>{if(!arr)return;c.strokeStyle=col;c.beginPath();for(let i=0;i<n;i++){const x=i/(n-1)*W,y=fn(arr[i]);i?c.lineTo(x,y):c.moveTo(x,y)}c.stroke()};
+ line(frame.coh,'rgba(90,220,90,0.55)',v=>H-v*H);
+ line(frame.psd1,'#fa5',v=>H-(v-lo)/(hi-lo)*H);
+ line(frame.psd0,'#5af',v=>H-(v-lo)/(hi-lo)*H);
+ const t=frame.trap;if(t&&t.freqs_hz){c.setLineDash([4,4]);c.strokeStyle='#ee5';c.fillStyle='#ee5';
+  t.freqs_hz.forEach((f,i)=>{const x=(f-f0)/frame.rate_hz*W;c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();
+   const s=t.snr_db?t.snr_db[i]:null;c.fillText((f/1e6).toFixed(3)+(s!=null?` ${s.toFixed(1)} dB`:''),x+4,26+12*i)});c.setLineDash([])}
+ const m=frame.settings.marker_hz;if(m){const x=(m-f0)/frame.rate_hz*W;const bw=frame.settings.marker_bw_hz/frame.rate_hz*W;
+  c.fillStyle='rgba(255,255,255,0.12)';c.fillRect(x-bw/2,0,Math.max(bw,1),H);c.strokeStyle='#fff';c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();
+  c.fillStyle='#fff';c.fillText((m/1e6).toFixed(4)+' MHz',x+4,12)}}
+function drawWf(id,arr){const cv=$(id);if(cv.style.display==='none'||!arr)return;sizeCanvas(cv);const c=cv.getContext('2d');const W=cv.width,H=cv.height;
+ c.drawImage(cv,0,0,W,H-1,0,1,W,H-1);const lo=parseFloat($('dbmin').value),hi=parseFloat($('dbmax').value);
+ const row=c.createImageData(W,1);const n=arr.length;
+ for(let x=0;x<W;x++){const i0=Math.floor(x/W*n),i1=Math.max(i0+1,Math.floor((x+1)/W*n));let v=-999;for(let i=i0;i<i1;i++)v=Math.max(v,arr[i]);
+  const k=Math.max(0,Math.min(255,Math.round((v-lo)/(hi-lo)*255)));const p=lut[k];row.data[4*x]=p[0];row.data[4*x+1]=p[1];row.data[4*x+2]=p[2];row.data[4*x+3]=255}
+ c.putImageData(row,0,0)}
+function fmt(v,d=1){return (typeof v==='number')?v.toFixed(d):(v??'—')}
+function pair(a,b,d=1){return `<span class=k1>${fmt(a,d)}</span> / <span class=k2>${fmt(b,d)}</span>`}
+function drawStats(){const s=frame.stats;const cl=(p)=>p>=0.99?'bad':p>0.7?'warn':'ok';const ch=(v)=>v>0.5?'warn':'ok';
+ let h=`<div>LO ${(frame.lo_hz/1e6).toFixed(4)} MHz &nbsp; ${(frame.rate_hz/1e6).toFixed(3)} MS/s</div>
+ <div>gain ${pair(s.gain0,s.gain1,0)} dB${frame.settings.agc?' ('+frame.settings.agc+')':''}</div>
+ <div>floor/bin ${pair(s.floor0,s.floor1)} dBFS</div>
+ <div>total power ${pair(s.total0,s.total1)} dBFS</div>
+ <div>ADC peak <span class=${cl(s.peak0)}>${fmt(s.peak0,2)}</span> / <span class=${cl(s.peak1??0)}>${fmt(s.peak1,2)}</span> FS &nbsp; clipped <span class=${s.clip0?'bad':'ok'}>${s.clip0}</span> / <span class=${s.clip1?'bad':'ok'}>${fmt(s.clip1,0)}</span></div>
+ <div>noise-floor coherence <span class=${ch(s.coh_floor??0)}>${fmt(s.coh_floor,3)}</span></div>`;
+ if(s.rssi0)h+=`<div>AD9361 RSSI ${s.rssi0} / ${s.rssi1}</div>`;
+ const t=frame.trap;if(t&&t.mode)h+=`<div>receiver <span class=${t.mode==='Active'?'warn':'ok'}>${t.mode}</span> threshold ${fmt(t.threshold_db)} dB, records RX${t.rx_port}</div>`;
+ const m=s.marker;if(m){if(m.out_of_span)h+=`<div>marker ${(m.freq_hz/1e6).toFixed(4)} MHz out of span</div>`;else h+=`
+ <div>marker ${(m.freq_hz/1e6).toFixed(4)} MHz</div>
+ <div>peak ${pair(m.peak0,m.peak1)} dBFS</div>
+ <div>SNR vs local floor ${pair(m.snr0,m.snr1)} dB</div>
+ <div>channel power ${pair(m.chan_dbfs0,m.chan_dbfs1)} dBFS, coh ${fmt(m.coh,3)}</div>`}
+ $('stats').innerHTML=h}
+function setPassive(p){if(p===passive)return;passive=p;document.querySelectorAll('.ctl').forEach(e=>e.style.display=p?'none':'');
+ $('banner').style.display=p?'block':'none';$('banner').textContent=p?'Passive view of the running receiver: read-only here; change radio settings on the Config tab.':''}
+function syncUi(){const st=frame.settings;if(document.activeElement.tagName==='INPUT'||document.activeElement.tagName==='SELECT')return;
+ if(!passive){$('lo').value=(st.lo_hz/1e6).toFixed(3);$('rate').value=String(st.rate_hz);$('g0').value=st.gain0;$('g1').value=st.gain1;$('agc').value=st.agc}
+ $('avg').value=st.avg;$('mbw').value=st.marker_bw_hz/1e3}
+function applyWfSel(){const v=$('wfsel').value;$('wf0').style.display=v==='1'?'none':'block';$('wf1').style.display=v==='0'?'none':'block'}
+$('wfsel').onchange=applyWfSel;applyWfSel();
+async function specLoop(){
+ if(tab==='spectrum'){try{const r=await fetch('/frame?after='+lastSeq);
+  if(r.status===200){frame=await r.json();lastSeq=frame.seq;setPassive(!!frame.passive);$('nospec').style.display='none';$('wrap').style.display='';
+   drawSpec();drawWf('wf0',frame.psd0);drawWf('wf1',frame.psd1);drawStats();syncUi()}
+  else if(!frame){$('nospec').style.display='block';$('wrap').style.display='none'}}catch(e){}}
+ setTimeout(specLoop,tab==='spectrum'?120:500)}
+
+// ---------- config ----------
+let cfgView=null,fieldsByPath={};
+function types(f){return Array.isArray(f.type)?f.type:[f.type||'string']}
+function nullable(f){return types(f).includes('null')}
+function show(v){return v===undefined?'(not set)':JSON.stringify(v)}
+function current(path){const f=fieldsByPath[path]||{};return path in cfgView.values?cfgView.values[path]:f.default}
+function fieldHtml(path,f){
+ const v=current(path);const id='f_'+path.replace(/\./g,'__');const t=types(f);const unit=f['x-unit']?`<span class=unit>${esc(f['x-unit'])}</span>`:'';
+ let input;
+ if(f['x-secret']){const set=cfgView.secrets_set.includes(path);
+  input=`<input type=password id=${id} autocomplete=new-password placeholder="${set?'set; leave blank to keep':'not set'}">`+(set?` <label><input type=checkbox id=${id}__clear> clear</label>`:'')}
+ else if(f.enum){input=`<select id=${id}>${v===undefined?'<option value="">(default)</option>':''}${f.enum.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`}
+ else if(t.includes('boolean')){input=`<input type=checkbox id=${id} ${v?'checked':''}>`+(v===undefined?'<span class=default>(not set)</span>':'')}
+ else if(t.includes('array')){const choices=f['x-choices'];
+  if(choices){const cur=Array.isArray(v)?v:[];const extra=cur.filter(x=>!choices.includes(x));
+   input=choices.map(c=>`<label style="margin-right:10px"><input type=checkbox data-choice="${esc(c)}" class=${id} ${cur.includes(c)?'checked':''}> ${esc(c)}</label>`).join('')+
+    `<input type=text id=${id}__extra placeholder="other addresses, comma separated" value="${esc(extra.join(', '))}">`}
+  else input=`<input type=text id=${id} value="${esc(Array.isArray(v)?v.join(', '):'')}">`+unit}
+ else if(t.includes('number')||t.includes('integer')){input=`<input type=number id=${id} step=${t.includes('integer')?1:'any'} ${f.minimum!=null?'min='+f.minimum:''} ${f.maximum!=null?'max='+f.maximum:''} value="${v==null?'':esc(v)}" placeholder="${nullable(f)?'blank = automatic':''}">`+unit}
+ else input=`<input type=text id=${id} value="${esc(v??'')}" placeholder="${nullable(f)?'blank = none':''}">`;
+ return `<div class=field id=${id}__row><div class=lab>${esc(f.title||path)}${badge(f['x-apply'])}</div><div>${input}${f.description?`<div class=desc>${esc(f.description)}</div>`:''}<div class=ferr id=${id}__err></div></div></div>`}
+function objHtml(obj,prefix){let h='';
+ for(const [k,f] of Object.entries(obj.properties||{})){const path=prefix+k;
+  if(f.type==='object')h+=`<fieldset><legend>${esc(f.title||k)}</legend>${objHtml(f,path+'.')}</fieldset>`;
+  else{fieldsByPath[path]=f;h+=fieldHtml(path,f)}}
+ return h}
+function unchangedDefault(path,value){const f=fieldsByPath[path];return !(path in cfgView.values)&&(value===undefined||JSON.stringify(value)===JSON.stringify(f.default)||
+ (f.default===undefined&&(value===''||(Array.isArray(value)&&!value.length))))}
+function renderConfig(){fieldsByPath={};const sch=cfgView.schema;const props=sch.properties||{};let h='';
+ const groups=sch['x-groups']||[...new Set(Object.values(props).map(p=>p['x-group']||'Other'))];
+ for(const g of groups){const keys=Object.keys(props).filter(k=>(props[k]['x-group']||'Other')===g);if(!keys.length)continue;
+  let body='';for(const k of keys){const f=props[k];if(f.type==='object')body+=objHtml(f,k+'.');else{fieldsByPath[k]=f;body+=fieldHtml(k,f)}}
+  h+=`<div class="group open"><h3>${esc(g)}</h3><div class=body>${body}</div></div>`}
+ $('cfg').innerHTML=h;$('cfgpath').textContent=cfgView.path;
+ document.querySelectorAll('.group>h3').forEach(e=>e.onclick=()=>e.parentElement.classList.toggle('open'));
+ $('cfg').oninput=$('cfg').onchange=refreshDirty;refreshDirty()}
+function readField(path){const f=fieldsByPath[path];const id='f_'+path.replace(/\./g,'__');const t=types(f);
+ if(f['x-secret']){const clr=$(id+'__clear');if(clr&&clr.checked)return{set:true,value:null};const s=$(id).value;return s?{set:true,value:s}:{set:false}}
+ if(t.includes('array')&&f['x-choices']){const out=[...document.querySelectorAll('.'+id)].filter(e=>e.checked).map(e=>e.dataset.choice);
+  $(id+'__extra').value.split(',').map(s=>s.trim()).filter(Boolean).forEach(s=>{if(!out.includes(s))out.push(s)});return{value:out}}
+ const el=$(id);
+ if(f.enum){if(el.value===''&&cfgView.values[path]===undefined)return{value:undefined};const n=f.enum.find(o=>String(o)===el.value);return{value:n}}
+ if(t.includes('boolean')){if(!(path in cfgView.values)&&!el.dataset.touched)return{value:undefined};return{value:el.checked}}
+ if(t.includes('array')){const s=el.value.trim();if(!s)return{value:[]};const parts=s.split(/[,;\s]+/).filter(Boolean);
+  const nums=parts.map(Number);if(nums.some(x=>!isFinite(x)))return{error:'enter numbers separated by commas'};return{value:nums}}
+ if(t.includes('number')||t.includes('integer')){const s=el.value.trim();if(s===''){return{value:nullable(f)?null:(cfgView.values[path]===undefined?undefined:null)}}
+  const n=Number(s);if(!isFinite(n))return{error:'not a number'};if(t.includes('integer')&&!t.includes('number')&&!Number.isInteger(n))return{error:'must be a whole number'};return{value:n}}
+ const s=el.value;if(s===''&&!(path in cfgView.values))return{value:undefined};if(s===''&&nullable(f))return{value:null};return{value:s}}
+function changes(){const out={},errs={};
+ for(const path of Object.keys(fieldsByPath)){const r=readField(path);if(r.error){errs[path]=r.error;continue}
+  const f=fieldsByPath[path];
+  if(f['x-secret']){if(r.set)out[path]={new:r.value};continue}
+  if(unchangedDefault(path,r.value))continue;const old=cfgView.values[path];
+  if(JSON.stringify(r.value)!==JSON.stringify(old??null))out[path]={old:old===undefined?null:old,new:r.value}}
+ return{out,errs}}
+function dirtyCount(){return cfgView?Object.keys(changes().out).length:0}
+function refreshDirty(ev){if(ev&&ev.target&&ev.target.type==='checkbox')ev.target.dataset.touched=1;
+ const {out,errs}=changes();
+ for(const path of Object.keys(fieldsByPath)){const id='f_'+path.replace(/\./g,'__');const row=$(id+'__row');
+  row.classList.toggle('dirty',!!out[path]);row.classList.toggle('err',!!errs[path]);$(id+'__err').textContent=errs[path]||''}
+ const n=Object.keys(out).length;$('savebtn').disabled=!n||Object.keys(errs).length>0;$('discardbtn').disabled=!n;
+ $('cfgcount').textContent=n?`${n} change${n>1?'s':''}`:'No changes';
+ $('pending').innerHTML=Object.entries(out).map(([p,c])=>{const f=fieldsByPath[p];
+  return `<div>${esc(f.title||p)} <span class=dim>(${esc(p)})</span>: ${f['x-secret']?(c.new===null?'clear':'new value'):esc(show(c.old))+' → '+esc(show(c.new))} ${badge(f['x-apply'])}</div>`}).join('')}
+async function loadConfig(){try{const r=await fetch('/config',{cache:'no-store'});if(r.status!==200){$('cfg').textContent='Config editing is not available here.';return}
+ cfgView=await r.json();renderConfig()}catch(e){$('cfg').textContent='Could not load the config.'}}
+$('discardbtn').onclick=()=>{$('cfgmsg').textContent='';renderConfig()};
+$('savebtn').onclick=async()=>{const {out}=changes();$('savebtn').disabled=true;$('cfgmsg').textContent='Saving…';
+ let r;try{r=await post('/config',{changes:out})}catch(e){$('cfgmsg').innerHTML='<span class=bad>Save failed: no response</span>';refreshDirty();return}
+ if(!r.ok){let h='<span class=bad>Not saved.</span>';
+  for(const [p,e] of Object.entries(r.errors||{})){const id='f_'+p.replace(/\./g,'__');if($(id+'__err'))$(id+'__err').textContent=e;h+=`<div class=bad>${esc((fieldsByPath[p]||{}).title||p||'')}: ${esc(e)}</div>`}
+  for(const [p,v] of Object.entries(r.conflicts||{}))h+=`<div class=warn>${esc((fieldsByPath[p]||{}).title||p)} was changed in the file to ${esc(show(v))} since this page loaded it. Discard changes to reload, then redo yours.</div>`;
+  $('cfgmsg').innerHTML=h;$('savebtn').disabled=false;return}
+ const a=r.apply||{};let h=`<span class=ok>Saved ${r.changed.length} change(s).</span>`+(r.backup?` <span class=dim>Previous file kept as ${esc(r.backup)}</span>`:'');
+ if(a.live)h+=`<div>${badge('live')} applied by the receiver at its next idle moment: ${esc(a.live.join(', '))}</div>`;
+ if(a.next_recording)h+=`<div>${badge('next_recording')} used from the next recording processed: ${esc(a.next_recording.join(', '))}</div>`;
+ if(a.restart)h+=`<div>${badge('restart')} needs a receiver restart (button at the top): ${esc(a.restart.join(', '))}</div>`;
+ if(a.monitor)h+=`<div>${badge('monitor')} the web monitor is moving to: ${esc((r.web&&r.web.urls||[]).join(', ')||'its new address')}</div>`;
+ $('cfgmsg').innerHTML=h;await loadConfig()};
+
+window.onhashchange=()=>{const t=location.hash.slice(1);if(t&&t!==tab&&$('tab-'+t))showTab(t)};
+showTab($('tab-'+location.hash.slice(1))?location.hash.slice(1):'status');
+pollStatus();specLoop();fetch('/sweep').then(r=>r.json()).then(r=>{if(r&&r.rows)showSweep(r)}).catch(()=>{});
+</script></body></html>

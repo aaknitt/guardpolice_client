@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Level calibration</title>
+  <style>
+    :root {
+      --bg: #10151c;
+      --panel: #18212c;
+      --line: #2b3948;
+      --text: #e7eef6;
+      --muted: #9aabbc;
+      --accent: #e0b15a;
+      --ok: #7dcea0;
+      --warn: #e0b15a;
+      --bad: #e07a6a;
+      --sel: #24384c;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font: 14px/1.4 "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+    }
+    h1 { margin: 0; font-size: 18px; font-weight: 650; }
+    header p { margin: 0; color: var(--muted); font-size: 12px; }
+    .top-actions { display: flex; gap: 8px; align-items: center; }
+    main {
+      flex: 1;
+      min-height: 0;
+      padding: 10px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 10px;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      min-height: 0;
+    }
+    h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.02em; }
+    label { display: block; margin: 6px 0 3px; color: var(--muted); font-size: 12px; }
+    input, textarea, select {
+      width: 100%;
+      background: #101820;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    textarea { min-height: 48px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button {
+      background: #2a3b4d;
+      color: var(--text);
+      border: 1px solid #3d5166;
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    button.primary { background: #3d5a2a; border-color: #5d8440; }
+    button.danger { background: #5a2d2a; border-color: #844640; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .status { color: var(--muted); min-height: 1.2em; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 3px 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .chip.capturing { color: var(--accent); border-color: var(--accent); }
+    .chip.done { color: var(--ok); border-color: var(--ok); }
+    .chip.incomplete { color: var(--bad); border-color: var(--bad); }
+    .setup-bar {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 10px;
+    }
+    .setup-bar.collapsed .setup-fields { display: none; }
+    .compact-status { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+    .work {
+      display: grid;
+      grid-template-columns: 280px minmax(280px, 1fr) 360px;
+      gap: 10px;
+      min-height: 0;
+    }
+    .pane { display: flex; flex-direction: column; min-height: 0; }
+    .scroll { overflow: auto; min-height: 0; flex: 1; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; position: sticky; top: 0; background: var(--panel); }
+    tr.tx, tr.ac { cursor: pointer; }
+    tr.tx:hover, tr.tx.active, tr.ac:hover, tr.ac.selected { background: var(--sel); }
+    tr.tx.done td { color: var(--muted); }
+    .muted { color: var(--muted); }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .bad { color: var(--bad); }
+    audio { width: 100%; margin: 8px 0; }
+    .fit-bar { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+    pre {
+      white-space: pre-wrap;
+      background: #101820;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px;
+      max-height: 92px;
+      overflow: auto;
+      margin: 0;
+      font-size: 12px;
+    }
+    #log {
+      max-height: 72px;
+      overflow: auto;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .keys { color: var(--muted); font-size: 12px; }
+    @media (max-width: 1100px) {
+      body { overflow: auto; }
+      .work, .setup-bar, .fit-bar { grid-template-columns: 1fr; }
+      .scroll { max-height: 280px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Received-level calibration</h1>
+      <p>Park on each frequency at the gain you set, then label without leaving this screen.</p>
+    </div>
+    <div class="top-actions">
+      <button id="setupToggle">Setup</button>
+      <button class="primary" id="startBtn">Start capture</button>
+      <button id="skipBtn">Skip frequency</button>
+      <button class="danger" id="stopBtn">Stop capture</button>
+    </div>
+  </header>
+  <main>
+    <section class="setup-bar" id="setupBar">
+      <div>
+        <div class="compact-status">
+          <div id="sessionLine" class="muted">No session yet.</div>
+          <div class="chips" id="freqChips"></div>
+        </div>
+        <p id="liveLine" class="status"></p>
+        <div id="log"></div>
+        <div class="setup-fields">
+          <div class="row">
+            <div>
+              <label for="freqs">Frequencies (MHz)</label>
+              <textarea id="freqs" placeholder="123.7, 125.35, 126.875"></textarea>
+            </div>
+            <div>
+              <label for="configPath">Receiver config</label>
+              <input id="configPath">
+              <label for="adsbPath">ADS-B JSON</label>
+              <input id="adsbPath">
+              <div id="adsbStatus" class="status"></div>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="gain">Start gain (dB)</label>
+              <input id="gain" type="number" step="0.5">
+            </div>
+            <div>
+              <label for="nodeId">Node id</label>
+              <input id="nodeId">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="minTx">Min transmissions / freq</label>
+              <input id="minTx" type="number" min="1">
+            </div>
+            <div>
+              <label for="minSpan">Min level span (dB)</label>
+              <input id="minSpan" type="number" min="1" step="0.5">
+            </div>
+          </div>
+          <label for="maxDwell">Max dwell per frequency (s)</label>
+          <input id="maxDwell" type="number" min="30">
+          <label><input id="autoGain" type="checkbox"> Adjust gain if peaks clip or stay weak</label>
+          <div id="setupStatus" class="status"></div>
+          <label for="openDir">Open session directory</label>
+          <input id="openDir">
+          <div class="actions"><button id="openBtn">Open session</button></div>
+        </div>
+      </div>
+      <div class="setup-fields">
+        <h2>Capture controls stay in the top bar. This panel collapses once a session is open.</h2>
+        <p class="muted">Gain stays at the value above unless auto gain is checked. Each clip keeps the gain it was recorded with.</p>
+      </div>
+    </section>
+
+    <div class="work">
+      <section class="pane">
+        <h2>Transmissions <span id="txCount" class="muted"></span></h2>
+        <div class="row">
+          <select id="txFilter">
+            <option value="open">Unlabeled</option>
+            <option value="all">All</option>
+            <option value="labeled">Labeled</option>
+          </select>
+          <select id="freqFilter"><option value="">All freqs</option></select>
+        </div>
+        <div class="scroll" id="txScroll">
+          <table>
+            <thead>
+              <tr><th>Id</th><th>Peak</th><th>Match</th></tr>
+            </thead>
+            <tbody id="txBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="pane" id="review">
+        <h2>Play and save</h2>
+        <div id="reviewEmpty" class="muted">Select a transmission. Keys: ↑↓ move, Space play, Enter save, N no match.</div>
+        <div id="reviewBody" hidden>
+          <div id="reviewMeta" class="muted"></div>
+          <audio id="player" controls autoplay></audio>
+          <div class="actions">
+            <button id="prevBtn">Previous</button>
+            <button id="playBtn">Play</button>
+            <button class="primary" id="matchBtn">Save match</button>
+            <button id="unmatchedBtn">No match</button>
+            <button id="nextBtn">Next</button>
+          </div>
+          <div id="matchStatus" class="status"></div>
+          <p class="keys">Select an aircraft on the right, then Save match. The next unlabeled clip opens automatically.</p>
+        </div>
+      </section>
+
+      <section class="pane">
+        <h2>ADS-B match</h2>
+        <input id="acSearch" placeholder="Filter callsign or hex">
+        <div class="scroll" id="acScroll">
+          <table>
+            <thead>
+              <tr><th>Callsign</th><th>Hex</th><th>Range</th><th>Alt</th></tr>
+            </thead>
+            <tbody id="acBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="fit-bar">
+      <div>
+        <div class="actions">
+          <button class="primary" id="fitBtn">Run fit</button>
+          <a id="downloadBtn" href="/api/output" download="calibration.json"><button type="button">Download</button></a>
+        </div>
+        <div id="fitStatus" class="status"></div>
+      </div>
+      <pre id="fitOut">No fit yet.</pre>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let state = null;
+    let selectedId = null;
+    let selectedHex = null;
+    let defaultsLoaded = false;
+    let reviewKey = null;
+    let listKey = null;
+    let setupCollapsed = false;
+
+    function fmt(n, d=1) {
+      if (n === null || n === undefined || Number.isNaN(n)) return "—";
+      return Number(n).toFixed(d);
+    }
+
+    async function api(path, body) {
+      const opt = body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {};
+      const res = await fetch(path, opt);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    }
+
+    function txs() {
+      return ((state && state.session && state.session.transmissions) || []);
+    }
+
+    function visibleTxs() {
+      const filter = $("txFilter").value;
+      const freq = $("freqFilter").value;
+      return txs().filter((tx) => {
+        const label = tx.label || {};
+        const labeled = !!(label.hex || label.unmatched);
+        if (filter === "open" && labeled) return false;
+        if (filter === "labeled" && !labeled) return false;
+        if (freq && String(tx.freq_mhz) !== freq) return false;
+        return true;
+      });
+    }
+
+    function fillDefaults(d) {
+      if (defaultsLoaded || !d) return;
+      $("freqs").value = (d.freqs_mhz || []).join(", ");
+      $("configPath").value = d.config_path || "";
+      $("gain").value = d.gain_db;
+      $("nodeId").value = d.node_id || "";
+      $("adsbPath").value = d.adsb_path || "";
+      $("minTx").value = d.min_transmissions;
+      $("minSpan").value = d.min_level_span_db;
+      $("maxDwell").value = d.max_dwell_s;
+      $("autoGain").checked = !!d.auto_gain;
+      $("adsbStatus").textContent = d.adsb_ok
+        ? "Local ADS-B file is readable."
+        : "Local ADS-B is unavailable. Snapshots will use OpenSky.";
+      $("adsbStatus").className = "status " + (d.adsb_ok ? "ok" : "warn");
+      defaultsLoaded = true;
+    }
+
+    function setSetupCollapsed(on) {
+      setupCollapsed = on;
+      $("setupBar").classList.toggle("collapsed", on);
+      $("setupToggle").textContent = on ? "Setup" : "Hide setup";
+    }
+
+    function render() {
+      const session = state && state.session;
+      const capturing = !!(state && state.capturing);
+      $("startBtn").disabled = capturing;
+      $("skipBtn").disabled = !capturing;
+      $("stopBtn").disabled = !capturing;
+      if (!session) {
+        $("sessionLine").textContent = "No session yet.";
+        $("freqChips").innerHTML = "";
+        $("liveLine").textContent = "";
+        $("log").textContent = "";
+        $("txBody").innerHTML = "";
+        return;
+      }
+      if (!setupCollapsed && (session.state === "review" || session.state === "fitted" || session.state === "capturing")) {
+        setSetupCollapsed(true);
+      }
+      $("sessionLine").textContent =
+        `${session.node_id} · ${session.state} · gain ${session.gain_db} dB`;
+      $("openDir").value = session.session_dir;
+      $("freqChips").innerHTML = (session.freqs || []).map((f) =>
+        `<span class="chip ${f.status}">${Number(f.mhz).toFixed(3)} · ${f.status} · ${f.n || 0}</span>`
+      ).join("");
+      const freqs = [...new Set(txs().map((t) => t.freq_mhz).filter((f) => f != null))];
+      const freqSel = $("freqFilter").value;
+      $("freqFilter").innerHTML = `<option value="">All freqs</option>` + freqs.map((f) =>
+        `<option value="${f}" ${String(f) === freqSel ? "selected" : ""}>${Number(f).toFixed(3)}</option>`
+      ).join("");
+      const cur = (session.freqs || []).find((f) => Number(f.mhz) === Number(session.current_freq_mhz));
+      $("liveLine").textContent = session.error
+        ? session.error
+        : ((state && state.capturing && cur)
+          ? `${Number(cur.mhz).toFixed(3)} MHz: ${cur.message || cur.status}`
+          : "Label clips, then run the fit.");
+      $("log").innerHTML = (session.log || []).slice().reverse().slice(0, 8).map((e) =>
+        `<div>${e.t}  ${e.message}</div>`
+      ).join("");
+      const rows = visibleTxs();
+      const openN = txs().filter((t) => !(t.label && (t.label.hex || t.label.unmatched))).length;
+      $("txCount").textContent = `${openN} open / ${txs().length}`;
+      const nextListKey = rows.map((t) => t.id + ":" + JSON.stringify(t.label || null)).join("|") + selectedId + $("txFilter").value;
+      if (nextListKey !== listKey) {
+        const scroll = $("txScroll").scrollTop;
+        $("txBody").innerHTML = rows.map((tx) => {
+          const label = tx.label || {};
+          const match = label.unmatched ? "no match" : (label.tail || label.hex || "—");
+          const done = !!(label.hex || label.unmatched);
+          return `<tr class="tx ${tx.id === selectedId ? "active" : ""} ${done ? "done" : ""}" data-id="${tx.id}">
+            <td>${tx.id}<div class="muted">${tx.freq_mhz == null ? "" : Number(tx.freq_mhz).toFixed(3)}</div></td>
+            <td>${fmt(tx.peak_dbfs)}</td>
+            <td>${match}</td>
+          </tr>`;
+        }).join("");
+        for (const tr of $("txBody").querySelectorAll("tr.tx")) {
+          tr.onclick = () => selectTx(tr.dataset.id, true);
+        }
+        $("txScroll").scrollTop = scroll;
+        listKey = nextListKey;
+        const active = $("txBody").querySelector("tr.active");
+        if (active) active.scrollIntoView({block: "nearest"});
+      }
+      if (!selectedId && rows.length) selectTx(rows[0].id, true);
+      else if (selectedId) renderReview(txs().find((t) => t.id === selectedId));
+      const cal = session.calibration;
+      if (cal) {
+        $("fitOut").textContent = JSON.stringify(cal.model || cal, null, 2);
+        $("fitStatus").textContent = cal.ok ? "Fit written" : cal.error;
+        $("fitStatus").className = "status " + (cal.ok ? "ok" : "warn");
+      }
+    }
+
+    function selectTx(id, play) {
+      selectedId = id;
+      selectedHex = null;
+      reviewKey = null;
+      listKey = null;
+      const tx = txs().find((t) => t.id === id);
+      if (tx) {
+        $("player").src = "/api/audio?id=" + encodeURIComponent(id);
+        if (play) $("player").play().catch(() => {});
+      }
+      render();
+    }
+
+    function renderReview(tx) {
+      if (!tx) {
+        $("reviewEmpty").hidden = false;
+        $("reviewBody").hidden = true;
+        $("acBody").innerHTML = "";
+        reviewKey = null;
+        return;
+      }
+      const q = ($("acSearch").value || "").trim().toLowerCase();
+      const key = [tx.id, selectedHex || "", q, JSON.stringify(tx.label || null), (tx.aircraft || []).length].join("|");
+      if (key === reviewKey) return;
+      reviewKey = key;
+      $("reviewEmpty").hidden = true;
+      $("reviewBody").hidden = false;
+      $("reviewMeta").textContent =
+        `${tx.id}  ${tx.freq_mhz == null ? "" : Number(tx.freq_mhz).toFixed(3) + " MHz"}  ` +
+        `peak ${fmt(tx.peak_dbfs)}  rms ${fmt(tx.rms_dbfs)}  gain ${fmt(tx.gain_db, 0)} dB  ` +
+        `${fmt(tx.duration_s, 1)} s` +
+        (tx.adsb_source ? "  ·  " + tx.adsb_source : "");
+      const aircraft = (tx.aircraft || []).filter((ac) => {
+        if (!q) return true;
+        return String(ac.tail || "").toLowerCase().includes(q) || String(ac.hex || "").toLowerCase().includes(q);
+      });
+      $("acBody").innerHTML = aircraft.length ? aircraft.map((ac) => {
+        const hex = ac.hex || "";
+        const chosen = selectedHex && selectedHex === hex;
+        return `<tr class="ac ${chosen ? "selected" : ""}" data-hex="${hex}">
+          <td>${ac.tail || "—"}</td>
+          <td>${hex || "—"}</td>
+          <td>${ac.slant_range_m == null ? "—" : (ac.slant_range_m / 1000).toFixed(1) + " km"}</td>
+          <td>${ac.alt_m == null ? "—" : Math.round(ac.alt_m) + " m"}</td>
+        </tr>`;
+      }).join("") : `<tr><td colspan="4" class="muted">No aircraft match.</td></tr>`;
+      for (const tr of $("acBody").querySelectorAll("tr.ac")) {
+        tr.onclick = () => {
+          selectedHex = tr.dataset.hex;
+          reviewKey = null;
+          renderReview(tx);
+        };
+        tr.ondblclick = () => {
+          selectedHex = tr.dataset.hex;
+          saveMatch();
+        };
+      }
+      const label = tx.label || {};
+      $("matchStatus").textContent = label.unmatched
+        ? "Marked as no match."
+        : (label.hex ? `Matched ${label.tail || label.hex}` : "Select the aircraft, then Save match.");
+    }
+
+    function move(delta) {
+      const rows = visibleTxs();
+      if (!rows.length) return;
+      let idx = rows.findIndex((t) => t.id === selectedId);
+      if (idx < 0) idx = 0;
+      else idx = Math.max(0, Math.min(rows.length - 1, idx + delta));
+      selectTx(rows[idx].id, true);
+    }
+
+    function nextOpen() {
+      const rows = txs();
+      const start = Math.max(0, rows.findIndex((t) => t.id === selectedId) + 1);
+      const ordered = rows.slice(start).concat(rows.slice(0, start));
+      const nxt = ordered.find((t) => !(t.label && (t.label.hex || t.label.unmatched)));
+      if (nxt) selectTx(nxt.id, true);
+      else render();
+    }
+
+    async function saveMatch() {
+      if (!selectedId || !selectedHex) {
+        $("matchStatus").textContent = "Select an aircraft first.";
+        return;
+      }
+      state = await api("/api/label", {id: selectedId, hex: selectedHex});
+      nextOpen();
+    }
+
+    async function saveUnmatched() {
+      if (!selectedId) return;
+      state = await api("/api/label", {id: selectedId, unmatched: true});
+      nextOpen();
+    }
+
+    async function refresh() {
+      try {
+        state = await api("/api/state");
+        fillDefaults(state.defaults);
+        render();
+      } catch (e) {
+        $("setupStatus").textContent = e.message;
+        $("setupStatus").className = "status bad";
+      }
+    }
+
+    $("setupToggle").onclick = () => setSetupCollapsed(!setupCollapsed);
+    $("txFilter").onchange = () => { listKey = null; render(); };
+    $("freqFilter").onchange = () => { listKey = null; render(); };
+    $("acSearch").oninput = () => { reviewKey = null; render(); };
+    $("startBtn").onclick = async () => {
+      try {
+        state = await api("/api/start", {
+          freqs: $("freqs").value,
+          config_path: $("configPath").value,
+          gain_db: Number($("gain").value),
+          node_id: $("nodeId").value,
+          adsb_path: $("adsbPath").value,
+          min_transmissions: Number($("minTx").value),
+          min_level_span_db: Number($("minSpan").value),
+          max_dwell_s: Number($("maxDwell").value),
+          auto_gain: $("autoGain").checked,
+        });
+        setSetupCollapsed(true);
+        render();
+      } catch (e) {
+        setSetupCollapsed(false);
+        $("setupStatus").textContent = e.message;
+        $("setupStatus").className = "status bad";
+      }
+    };
+    $("stopBtn").onclick = async () => { state = await api("/api/stop", {}); render(); };
+    $("skipBtn").onclick = async () => { state = await api("/api/skip", {}); render(); };
+    $("openBtn").onclick = async () => {
+      try {
+        state = await api("/api/open", {session_dir: $("openDir").value});
+        selectedId = null;
+        setSetupCollapsed(true);
+        render();
+      } catch (e) {
+        $("setupStatus").textContent = e.message;
+      }
+    };
+    $("matchBtn").onclick = () => saveMatch();
+    $("unmatchedBtn").onclick = () => saveUnmatched();
+    $("prevBtn").onclick = () => move(-1);
+    $("nextBtn").onclick = () => move(1);
+    $("playBtn").onclick = () => {
+      const p = $("player");
+      if (p.paused) p.play().catch(() => {});
+      else p.pause();
+    };
+    $("fitBtn").onclick = async () => {
+      try {
+        state = await api("/api/fit", {});
+        render();
+      } catch (e) {
+        $("fitStatus").textContent = e.message;
+        $("fitStatus").className = "status bad";
+      }
+    };
+    document.addEventListener("keydown", (ev) => {
+      const tag = (ev.target && ev.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (ev.key === "ArrowDown" || ev.key === "j") { ev.preventDefault(); move(1); }
+      else if (ev.key === "ArrowUp" || ev.key === "k") { ev.preventDefault(); move(-1); }
+      else if (ev.key === " ") { ev.preventDefault(); $("playBtn").click(); }
+      else if (ev.key === "Enter") { ev.preventDefault(); saveMatch(); }
+      else if (ev.key === "n" || ev.key === "N") { ev.preventDefault(); saveUnmatched(); }
+      else if (ev.key === "/") { ev.preventDefault(); $("acSearch").focus(); }
+    });
+
+    refresh();
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>

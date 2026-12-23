@@ -1,0 +1,70 @@
+{
+  "receiver": "pluto",
+  "gps_serial_port": "/dev/ttyACM0",
+  "recordings_dir": "recordings",
+  "freqs_mhz": [126.875, 125.35],
+  "tune_offset_hz": 400000,
+  "rx_lo_mhz": null,
+  "channel_lpf_hz": 10000,
+  "channel_out_rate_hz": 100000,
+  "channelizer": "fir",
+  "snr_threshold_db": 15,
+  "max_record_s": 20,
+  "dump1090_json_file": null,
+  "pluto": {
+    "host": "192.168.2.1",
+    "bind": null,
+    "ctl_port": 5562,
+    "pull_port": 5563,
+    "sample_rate_hz": 3072000,
+    "gain_db": 40,
+    "sync_sdr_clock": true,
+    "rx_channels": 1,
+    "rx_port": 1
+  },
+  "rx_delay": {
+    "feedline_length_m": 0,
+    "feedline_velocity_factor": 0.66,
+    "extra_installation_delay_s": 0,
+    "hardware_delay_s": 0,
+    "hardware_profile": null,
+    "calibration_source": null,
+    "calibrated_at": null
+  },
+  "interferometer": {
+    "spacing_m": 0.9,
+    "baseline_azimuth_deg": 90.0,
+    "baseline_tilt_deg": 0.0
+  },
+  "demod": {
+    "envelope_mode": "slow",
+    "agc_max_gain": 20
+  },
+  "monitor": {
+    "bind": ["localhost"],
+    "port": 8780
+  },
+  "upload": {
+    "enabled": false,
+    "base_url": "https://theguardpolice.com/",
+    "bearer_token": null,
+    "timeout_s": 120,
+    "node_id": "rpi-01",
+    "send_rx2": false,
+    "min_duration_s": null,
+    "dev_position": {
+      "enabled": false,
+      "lat": null,
+      "lon": null,
+      "alt_m": null
+    }
+  },
+  "cleanup": {
+    "delete_full_rate_iq_wav": true,
+    "delete_channel_iq_wav": false,
+    "delete_demod_audio_wav": false,
+    "delete_output_json": false,
+    "delete_adsb_sidecar_json": false,
+    "delete_temp_upload_mp3": true
+  }
+}

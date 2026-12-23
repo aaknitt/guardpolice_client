@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GuardPolice node config",
+  "description": "Drives the Config tab of rx_monitor. Standard JSON Schema plus x- keys: x-group (top-level section), x-apply (live | next_recording | restart | monitor), x-unit, x-secret, x-choices (suggested values for a string list). Keys in the config file that are not described here are kept as they are and not shown.",
+  "type": "object",
+  "x-groups": ["Listening", "Recording", "Processing", "Radio", "Web monitor", "Upload", "Cleanup", "Demodulation", "Receive delays", "Interferometer", "Paths and devices"],
+  "properties": {
+    "freqs_mhz": {
+      "x-group": "Listening",
+      "title": "Listen frequencies",
+      "description": "Channels the receiver watches. They must all fit inside the sample rate around one LO.",
+      "type": "array",
+      "items": {"type": "number", "minimum": 30, "maximum": 6000},
+      "minItems": 1,
+      "x-unit": "MHz",
+      "x-apply": "live"
+    },
+    "snr_threshold_db": {
+      "x-group": "Listening",
+      "title": "Trigger SNR",
+      "description": "A channel this far above its noise starts a recording.",
+      "type": "number", "minimum": 0, "maximum": 60,
+      "x-unit": "dB",
+      "x-apply": "live"
+    },
+    "tune_offset_hz": {
+      "x-group": "Listening",
+      "title": "Tune offset",
+      "description": "The LO sits this far below the first frequency, keeping channels off the DC spur.",
+      "type": "number", "minimum": -1500000, "maximum": 1500000,
+      "x-unit": "Hz",
+      "x-apply": "live"
+    },
+    "rx_lo_mhz": {
+      "x-group": "Listening",
+      "title": "Fixed LO",
+      "description": "Blank places the LO automatically from the listen frequencies.",
+      "type": ["number", "null"], "minimum": 30, "maximum": 6000,
+      "x-unit": "MHz",
+      "x-apply": "live"
+    },
+    "channel_lpf_hz": {
+      "x-group": "Listening",
+      "title": "Channel filter",
+      "description": "Half-bandwidth of each channel for SNR detection and channel extraction.",
+      "type": "number", "minimum": 1000, "maximum": 100000,
+      "x-unit": "Hz",
+      "x-apply": "live"
+    },
+    "snr_fft_size": {
+      "x-group": "Listening",
+      "title": "SNR FFT size",
+      "type": "integer", "enum": [1024, 2048, 4096, 8192],
+      "x-apply": "live"
+    },
+    "snr_tail_only": {
+      "x-group": "Listening",
+      "title": "SNR from block tail only",
+      "description": "Faster detection using only the end of each block.",
+      "type": "boolean",
+      "x-apply": "live"
+    },
+    "max_record_s": {
+      "x-group": "Recording",
+      "title": "Longest recording",
+      "type": "number", "minimum": 1, "maximum": 30,
+      "x-unit": "s",
+      "x-apply": "live"
+    },
+    "trim_hang_tail": {
+      "x-group": "Recording",
+      "title": "Trim hang-time static",
+      "type": "boolean",
+      "x-apply": "live"
+    },
+    "hang_tail_trim_s": {
+      "x-group": "Recording",
+      "title": "Most static to trim",
+      "type": "number", "minimum": 0, "maximum": 5,
+      "x-unit": "s",
+      "x-apply": "live"
+    },
+    "channel_active_lead_s": {
+      "x-group": "Recording",
+      "title": "Channel lead pad",
+      "type": "number", "minimum": 0, "maximum": 5,
+      "x-unit": "s",
+      "x-apply": "live"
+    },
+    "channel_active_trail_s": {
+      "x-group": "Recording",
+      "title": "Channel trail pad",
+      "type": ["number", "null"], "minimum": 0, "maximum": 5,
+      "x-unit": "s",
+      "x-apply": "live"
+    },
+    "channel_out_rate_hz": {
+      "x-group": "Processing",
+      "title": "Channel output rate",
+      "type": "integer", "minimum": 8000, "maximum": 1000000,
+      "x-unit": "S/s",
+      "x-apply": "next_recording"
+    },
+    "channelizer": {
+      "x-group": "Processing",
+      "title": "Channelizer",
+      "type": "string", "enum": ["fir", "polyphase"],
+      "x-apply": "next_recording"
+    },
+    "channel_iq_wav_subtype": {
+      "x-group": "Processing",
+      "title": "Channel IQ WAV format",
+      "type": "string", "enum": ["PCM_16", "FLOAT"],
+      "x-apply": "next_recording"
+    },
+    "process_max_concurrent": {
+      "x-group": "Processing",
+      "title": "Recordings processed at once",
+      "type": "integer", "minimum": 1, "maximum": 8,
+      "x-apply": "next_recording"
+    },
+    "pluto": {
+      "x-group": "Radio",
+      "title": "Radio",
+      "type": "object",
+      "properties": {
+        "gain_db": {
+          "title": "RX gain",
+          "description": "Above the point where the antenna's noise dominates, more gain only costs ADC headroom.",
+          "type": "number", "minimum": 0, "maximum": 73,
+          "x-unit": "dB",
+          "x-apply": "live"
+        },
+        "sample_rate_hz": {
+          "title": "Sample rate",
+          "type": "integer", "minimum": 1000000, "maximum": 20000000,
+          "x-unit": "S/s",
+          "x-apply": "restart"
+        },
+        "rx_port": {
+          "title": "Recorded input",
+          "description": "Which RX input a single-channel receiver records. 2 uses RX2; firmware with the rx_port cap streams that input alone.",
+          "type": "integer", "enum": [1, 2], "default": 1,
+          "x-apply": "restart"
+        },
+        "rx_channels": {
+          "title": "RX channels",
+          "description": "2 records both inputs for the interferometer.",
+          "type": "integer", "enum": [1, 2], "default": 1,
+          "x-apply": "restart"
+        },
+        "host": {
+          "title": "Radio address",
+          "type": "string", "format": "ipv4",
+          "x-apply": "restart"
+        },
+        "bind": {
+          "title": "Host address the radio streams to",
+          "description": "Blank picks it from the route to the radio.",
+          "type": ["string", "null"], "format": "ipv4",
+          "x-apply": "restart"
+        },
+        "ctl_port": {
+          "title": "Control port",
+          "type": "integer", "minimum": 1, "maximum": 65535,
+          "x-apply": "restart"
+        },
+        "pull_port": {
+          "title": "IQ stream port",
+          "type": "integer", "minimum": 1, "maximum": 65535,
+          "x-apply": "restart"
+        },
+        "sync_sdr_clock": {
+          "title": "Set radio clock from this host at start",
+          "type": "boolean",
+          "x-apply": "restart"
+        },
+        "xo_wait_s": {
+          "title": "PPS lock wait",
+          "description": "How long to wait for the radio's clock to lock to GPS PPS before giving up and restarting.",
+          "type": "number", "minimum": 10, "maximum": 600,
+          "x-unit": "s",
+          "x-apply": "restart"
+        },
+        "no_wait_xo": {
+          "title": "Stream without PPS lock",
+          "description": "RF testing only: recordings will have undisciplined timing.",
+          "type": "boolean",
+          "x-apply": "restart"
+        },
+        "iq_silence_s": {
+          "title": "Stream-lost timeout",
+          "type": "number", "minimum": 1, "maximum": 60,
+          "x-unit": "s",
+          "x-apply": "restart"
+        }
+      }
+    },
+    "monitor": {
+      "x-group": "Web monitor",
+      "title": "Web monitor",
+      "type": "object",
+      "properties": {
+        "bind": {
+          "title": "Listen on",
+          "description": "localhost = this machine only (use an SSH tunnel), tailnet = this node's Tailscale address, all = every interface. Specific IP addresses also work.",
+          "type": "array",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "default": ["localhost"],
+          "x-choices": ["localhost", "tailnet", "all"],
+          "x-apply": "monitor"
+        },
+        "port": {
+          "title": "Port",
+          "description": "0 turns the monitor off (the receiver's own page included).",
+          "type": "integer", "minimum": 0, "maximum": 65535,
+          "default": 8780,
+          "x-apply": "monitor"
+        }
+      }
+    },
+    "upload": {
+      "x-group": "Upload",
+      "title": "Upload",
+      "type": "object",
+      "properties": {
+        "enabled": {"title": "Upload recordings", "type": "boolean", "x-apply": "next_recording"},
+        "node_id": {"title": "Node ID", "type": "string", "x-apply": "next_recording"},
+        "base_url": {"title": "Server URL", "type": "string", "format": "uri", "x-apply": "next_recording"},
+        "bearer_token": {"title": "API token", "type": ["string", "null"], "x-secret": true, "x-apply": "next_recording"},
+        "min_duration_s": {"title": "Shortest recording uploaded", "type": ["number", "null"], "minimum": 0, "maximum": 60, "x-unit": "s", "x-apply": "next_recording"},
+        "timeout_s": {"title": "Upload timeout", "type": "number", "minimum": 5, "maximum": 600, "x-unit": "s", "x-apply": "next_recording"},
+        "send_rx2": {"title": "Send RX2 channel too", "type": "boolean", "x-apply": "next_recording"},
+        "dev_position": {
+          "title": "Fixed position override (development)",
+          "type": "object",
+          "properties": {
+            "enabled": {"title": "Use fixed position", "type": "boolean", "x-apply": "next_recording"},
+            "lat": {"title": "Latitude", "type": "number", "minimum": -90, "maximum": 90, "x-unit": "deg", "x-apply": "next_recording"},
+            "lon": {"title": "Longitude", "type": "number", "minimum": -180, "maximum": 180, "x-unit": "deg", "x-apply": "next_recording"},
+            "alt_m": {"title": "Altitude", "type": "number", "minimum": -500, "maximum": 10000, "x-unit": "m", "x-apply": "next_recording"}
+          }
+        }
+      }
+    },
+    "cleanup": {
+      "x-group": "Cleanup",
+      "title": "Cleanup after processing",
+      "type": "object",
+      "properties": {
+        "only_after_successful_upload": {"title": "Only delete after a successful upload", "type": "boolean", "x-apply": "next_recording"},
+        "delete_full_rate_iq_wav": {"title": "Delete full-rate IQ WAV", "type": "boolean", "x-apply": "next_recording"},
+        "delete_channel_iq_wav": {"title": "Delete channel IQ WAV", "type": "boolean", "x-apply": "next_recording"},
+        "delete_demod_audio_wav": {"title": "Delete demodulated audio WAV", "type": "boolean", "x-apply": "next_recording"},
+        "delete_output_json": {"title": "Delete output JSON", "type": "boolean", "x-apply": "next_recording"},
+        "delete_adsb_sidecar_json": {"title": "Delete ADS-B sidecar JSON", "type": "boolean", "x-apply": "next_recording"},
+        "delete_temp_upload_mp3": {"title": "Delete temporary upload MP3", "type": "boolean", "x-apply": "next_recording"}
+      }
+    },
+    "demod": {
+      "x-group": "Demodulation",
+      "title": "AM demodulation",
+      "type": "object",
+      "properties": {
+        "envelope_mode": {"title": "Envelope mode", "type": "string", "enum": ["slow", "aggressive"], "x-apply": "next_recording"},
+        "agc_max_gain": {"title": "AGC gain cap (aggressive mode)", "type": "number", "minimum": 1, "maximum": 10000, "x-apply": "next_recording"},
+        "envelope_iir_b": {"title": "Envelope IIR coefficient", "type": "number", "minimum": 0.0001, "maximum": 1, "x-apply": "next_recording"},
+        "envelope_divisor": {"title": "Envelope divisor", "type": "number", "minimum": 0.1, "maximum": 10, "x-apply": "next_recording"},
+        "envelope_8k_hpf_hz": {"title": "Audio high-pass", "type": "number", "minimum": 0, "maximum": 1800, "x-unit": "Hz", "x-apply": "next_recording"},
+        "fine_freq_correct": {"title": "Fine frequency correction", "type": "boolean", "x-apply": "next_recording"},
+        "fine_freq_max_hz": {"title": "Largest correction", "type": "number", "minimum": 0, "maximum": 10000, "x-unit": "Hz", "x-apply": "next_recording"},
+        "fine_freq_method": {"title": "Correction method", "type": "string", "enum": ["auto", "fft_peak", "phase_median"], "x-apply": "next_recording"},
+        "enable_complex_dc_blocker": {"title": "Complex DC blocker", "type": "boolean", "x-apply": "next_recording"}
+      }
+    },
+    "rx_delay": {
+      "x-group": "Receive delays",
+      "title": "Receive-chain delays",
+      "type": "object",
+      "properties": {
+        "feedline_length_m": {"title": "Antenna coax length", "type": "number", "minimum": 0, "maximum": 1000, "x-unit": "m", "x-apply": "next_recording"},
+        "feedline_velocity_factor": {"title": "Coax velocity factor", "description": "0.66 solid PE (RG-58, RG-213), 0.85 foam (LMR-400).", "type": "number", "minimum": 0.3, "maximum": 1, "x-apply": "next_recording"},
+        "extra_installation_delay_s": {"title": "Extra installation delay", "description": "LNA, preselector, bias-tee group delay.", "type": "number", "minimum": -0.01, "maximum": 0.01, "x-unit": "s", "x-apply": "next_recording"},
+        "hardware_delay_s": {"title": "SDR hardware delay", "type": "number", "minimum": -0.01, "maximum": 0.01, "x-unit": "s", "x-apply": "next_recording"},
+        "hardware_profile": {"title": "Hardware profile", "type": ["string", "null"], "x-apply": "next_recording"}
+      }
+    },
+    "interferometer": {
+      "x-group": "Interferometer",
+      "title": "Interferometer (2-channel nodes)",
+      "type": "object",
+      "properties": {
+        "spacing_m": {"title": "Antenna spacing", "type": "number", "minimum": 0.01, "maximum": 10, "x-unit": "m", "x-apply": "live"},
+        "baseline_azimuth_deg": {"title": "Baseline azimuth (RX1 to RX2, true)", "type": "number", "minimum": 0, "maximum": 360, "x-unit": "deg", "x-apply": "live"},
+        "baseline_tilt_deg": {"title": "Baseline tilt", "type": "number", "minimum": -90, "maximum": 90, "x-unit": "deg", "x-apply": "live"}
+      }
+    },
+    "recordings_dir": {
+      "x-group": "Paths and devices",
+      "title": "Recordings folder",
+      "description": "Relative paths are inside the client folder.",
+      "type": "string",
+      "x-apply": "restart"
+    },
+    "gps_serial_port": {
+      "x-group": "Paths and devices",
+      "title": "GPS serial device",
+      "type": "string",
+      "x-apply": "restart"
+    },
+    "dump1090_json_file": {
+      "x-group": "Paths and devices",
+      "title": "dump1090 aircraft.json",
+      "type": ["string", "null"],
+      "x-apply": "next_recording"
+    }
+  }
+}

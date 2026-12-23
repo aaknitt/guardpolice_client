@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node data and settings (never commit: they hold positions and tokens)
+recordings/
+recordings_level_cal/
+logfile/
+config_backups/
+config.json
+config.json.*
+config_*.json
+!config_example.json
+!config_schema.json
+.tmp-*.json
+
+# Captures and plots
+*.wav
+*.mp3
+*.png
+
+# Personal scratch files and editor state
+local/
+images/
+.cursor/

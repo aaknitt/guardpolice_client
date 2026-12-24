@@ -377,9 +377,9 @@ def post_capture(
     direction estimate (see ``aoa_direction``). ``upload.send_rx2: true`` additionally uploads
     the RX2 channel I/Q as an ``iq_rx2`` diagnostic part.
 
-    Absolute channel level, the pre-normalize channel peak, and RX gain are copied
-    from the processed JSON beside ``channel_iq_wav``. The WAV itself stays
-    peak-normalized for correlation.
+    Absolute channel level, the pre-normalize channel peak, RX gain, and peak SNR
+    are copied from the processed JSON beside ``channel_iq_wav``. The WAV itself
+    stays peak-normalized for correlation.
     """
     _ensure_root_logging()
     up = _upload_config(cfg)
@@ -443,6 +443,10 @@ def post_capture(
         level_meta = _channel_level_metadata(channel_iq_wav)
         if level_meta:
             metadata.update(level_meta)
+            node.update(level_meta)
+        snr_meta = _channel_snr_metadata(channel_iq_wav)
+        if snr_meta:
+            node.update(snr_meta)
         guess = _range_guess_for_upload(cfg, level_meta, freq_hz)
         if guess:
             node.update(guess)
@@ -635,6 +639,34 @@ def _range_guess_for_upload(
         freq_mhz=float(freq_hz) / 1e6,
         clipped=bool(level_meta.get("channel_clipped")),
     )
+
+
+def _channel_snr_metadata(channel_iq_wav: str) -> dict[str, Any]:
+    """Peak SNR from the processed channel JSON, stored on the uploaded node."""
+    json_path = _processed_json_for_channel_wav(channel_iq_wav)
+    if not os.path.isfile(json_path):
+        return {}
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for key in ("snr_capture_peak_db", "snr_peak_db", "snr_mean_db"):
+        raw = meta.get(key)
+        if raw is None:
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if key == "snr_mean_db":
+            out["snr_mean_db"] = value
+        elif "snr_db" not in out:
+            out["snr_db"] = value
+    return out
 
 
 def _channel_level_metadata(channel_iq_wav: str) -> dict[str, Any]:

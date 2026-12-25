@@ -557,6 +557,9 @@ def config_block(result: dict[str, Any], *, now: dt.datetime | None = None) -> d
 
 
 NM_PER_M = 1852.0
+#: Farthest range uploaded. A weaker signal is more likely blocked or low power than farther away,
+#: so its level says nothing about range and no guess is sent.
+MAX_RANGE_NM = 200.0
 
 
 def range_guess_from_fm_cal(
@@ -567,7 +570,11 @@ def range_guess_from_fm_cal(
     freq_mhz: float,
     clipped: bool = False,
 ) -> dict[str, Any] | None:
-    """Invert a ``config.json`` ``level_calibration`` (FM broadcast) block into a coarse slant-range guess."""
+    """
+    Invert a ``config.json`` ``level_calibration`` (FM broadcast) block into a coarse slant-range guess.
+
+    ``None`` beyond ``MAX_RANGE_NM``; the high limit stops there.
+    """
     if clipped or not isinstance(cal, dict):
         return None
     if cal.get("source") != "fm_broadcast":
@@ -589,11 +596,11 @@ def range_guess_from_fm_cal(
     if not math.isfinite(log10_d_km):
         return None
     slant_m = (10.0 ** log10_d_km) * 1000.0
-    if not math.isfinite(slant_m) or slant_m <= 0.0:
+    if not math.isfinite(slant_m) or not 0.0 < slant_m <= MAX_RANGE_NM * NM_PER_M:
         return None
     factor = 10.0 ** (max(sigma_db, 0.0) / 20.0)
     lo_m = slant_m / factor
-    hi_m = slant_m * factor
+    hi_m = min(slant_m * factor, MAX_RANGE_NM * NM_PER_M)
     return {
         "range_guess_source": "fm_broadcast",
         "range_guess_m": float(slant_m),

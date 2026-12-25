@@ -192,3 +192,15 @@ def test_gps_altitude_noise_does_not_change_the_terrain_loss(monkeypatch):
     low, high = (fmc.terrain_excess_db((43.0, -88.0, alt), st) for alt in (265.0, 295.0))
     assert low == high
     assert fmc.terrain_excess_db((43.0, -88.0, 280.0), st, antenna_height_m=15.0) < low
+
+
+def test_range_guess_stops_at_the_maximum_range():
+    cal = {"source": "fm_broadcast", "site_constant_db": -25.0, "total_sigma_db": 8.5}
+
+    def guess(rms):
+        return fmc.range_guess_from_fm_cal(cal, rms_dbfs=rms, gain_db=50.0, freq_mhz=121.5)
+
+    near, far = guess(-30.0), guess(-50.0)
+    assert near["range_guess_hi_nm"] < fmc.MAX_RANGE_NM
+    assert far["range_guess_nm"] < far["range_guess_hi_nm"] == fmc.MAX_RANGE_NM
+    assert guess(-65.0) is None

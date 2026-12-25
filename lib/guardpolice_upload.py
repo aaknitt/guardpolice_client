@@ -631,15 +631,13 @@ def _range_guess_for_upload(
     if isinstance(fm_cal, dict) and fm_cal.get("source") == "fm_broadcast":
         from fm_level_calibrate import range_guess_from_fm_cal
 
-        guess = range_guess_from_fm_cal(
+        return range_guess_from_fm_cal(
             fm_cal,
             rms_dbfs=float(level_meta["channel_rms_dbfs"]),
             gain_db=float(level_meta["rx_gain_db"]),
             freq_mhz=float(freq_hz) / 1e6,
             clipped=bool(level_meta.get("channel_clipped")),
         )
-        if guess is not None:
-            return guess
     from level_cal import load_range_calibration, range_guess_from_level
 
     cal = load_range_calibration(cfg)

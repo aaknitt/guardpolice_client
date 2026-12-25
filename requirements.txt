@@ -4,3 +4,4 @@ soundfile
 pyzmq
 pyserial
 requests
+itmlogic

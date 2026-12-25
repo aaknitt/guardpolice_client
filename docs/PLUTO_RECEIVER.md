@@ -64,6 +64,18 @@ Channel I/Q WAVs stay peak-normalized for correlation. Absolute level is measure
 
 After a level fit marked `level_ref: adc_dbfs`, the regular client inverts that curve into a per-transmission slant-range guess and uploads it on the node. The solution engine ignores it. The map detail lists the guess beside each node. Set `upload.level_calibration` to a `calibration.json` path, or leave it unset to use the newest usable fit for that `node_id` under `recordings_level_cal/`. Fits from before the absolute-level fix are not used.
 
+### FM broadcast level calibration (automatic)
+
+Gives a coarse range guess without matching voice to aircraft. It measures nearby FM stations with known power, corrects each path for terrain (Longley-Rice over USGS elevation data), and writes `level_calibration` to the config. It takes about two minutes, needs internet access and works only in the US.
+
+```bash
+systemctl --user stop guardpolice-client
+.venv/bin/python lib/fm_level_calibrate.py capture --write-config
+systemctl --user start guardpolice-client
+```
+
+`solve <manifest.json>` refits a saved capture without the radio; `discover` lists the stations. When `level_calibration` is present it is used instead of an ADS-B level fit. The low and high range limits are one standard deviation: about one transmission in three falls outside them, so do not treat them as hard limits. The fit assumes a 10 W aircraft and that the antenna responds alike at FM and airband frequencies, and it cannot see buildings or trees.
+
 ### Config knobs (operator-facing)
 
 | Key | Notes |

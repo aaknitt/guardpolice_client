@@ -74,7 +74,7 @@ systemctl --user stop guardpolice-client
 systemctl --user start guardpolice-client
 ```
 
-`solve <manifest.json>` refits a saved capture without the radio; `discover` lists the stations. When `level_calibration` is present it is used instead of an ADS-B level fit. The low and high range limits are one standard deviation: about one transmission in three falls outside them, so do not treat them as hard limits. The fit assumes a 10 W aircraft and that the antenna responds alike at FM and airband frequencies, and it cannot see buildings or trees.
+`solve <manifest.json>` refits a saved capture without the radio; `discover` lists the stations. Give the antenna's height above ground with `--antenna-height-m` if it is not about 6 m. When `level_calibration` is present it is used instead of an ADS-B level fit. The low and high range limits are one standard deviation: about one transmission in three falls outside them, so do not treat them as hard limits. The fit assumes a 10 W aircraft and that the antenna responds alike at FM and airband frequencies, and it cannot see buildings or trees.
 
 ### Config knobs (operator-facing)
 

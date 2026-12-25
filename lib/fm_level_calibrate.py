@@ -80,6 +80,10 @@ MIN_FM_SIGMA_DB = 3.0
 DEFAULT_CAL_GAIN_DB = 35.0
 CLIP_RETRY_DB = 20.0
 
+#: Antenna height above ground for the terrain model. Not taken from GPS: a single fix wanders by
+#: 10 m or more in altitude, which moves the predicted loss by several dB.
+DEFAULT_ANTENNA_HEIGHT_M = 6.0
+
 ELEVATION_URL = "https://api.opentopodata.org/v1/ned10m"
 #: The free API allows 100 points per request and one request per second.
 ELEVATION_BATCH = 100
@@ -229,12 +233,18 @@ def longley_rice_excess_db(
     return float(excess)
 
 
-def terrain_excess_db(node: tuple[float, float, float], station: FmStation, cache_path: str | None = None) -> float:
+def terrain_excess_db(
+    node: tuple[float, float, float],
+    station: FmStation,
+    cache_path: str | None = None,
+    *,
+    antenna_height_m: float = DEFAULT_ANTENNA_HEIGHT_M,
+) -> float:
     """Predicted loss beyond free space from ``station`` to the node's antenna."""
     z = terrain_profile((station.lat, station.lon), (node[0], node[1]), cache_path)
     tx_agl = station.alt_m - z[0] if station.alt_m is not None else (station.haat_m or 0.0)
     dist_km, _ = distance_bearing(node[0], node[1], station.lat, station.lon)
-    return longley_rice_excess_db(z, dist_km, station.freq_hz, max(tx_agl, 10.0), max(node[2] - z[-1], 3.0))
+    return longley_rice_excess_db(z, dist_km, station.freq_hz, max(tx_agl, 10.0), max(antenna_height_m, 1.0))
 
 
 def select_fm_stations(
@@ -750,7 +760,7 @@ def _terrain_model(
     if args.no_terrain:
         return None
     cache = os.path.join(CLIENT_DIR, "recordings", "fm_level_cal", "terrain_cache.json")
-    return lambda st: terrain_excess_db(node, st, cache)
+    return lambda st: terrain_excess_db(node, st, cache, antenna_height_m=args.antenna_height_m)
 
 
 def _load_cfg(args: argparse.Namespace) -> tuple[dict[str, Any], str]:
@@ -1017,6 +1027,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         p.add_argument("--min-snr-db", type=float, default=MIN_SNR_DB)
         p.add_argument("--aircraft-erp-w", type=float, default=DEFAULT_AIRCRAFT_ERP_W)
         p.add_argument("--aircraft-sigma-db", type=float, default=DEFAULT_AIRCRAFT_SIGMA_DB)
+        p.add_argument("--antenna-height-m", type=float, default=DEFAULT_ANTENNA_HEIGHT_M,
+                       help="antenna height above ground (default 6 m)")
         p.add_argument("--no-terrain", action="store_true", help="free-space fit only (aircraft usually look too close)")
         p.add_argument("--write-config", action="store_true", help="write level_calibration into config.json")
         p.add_argument("--json", action="store_true", help="print result as JSON")

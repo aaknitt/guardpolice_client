@@ -180,3 +180,15 @@ def test_write_config_keeps_other_settings(tmp_path):
     backup = fmc.write_config(str(path), {"source": "fm_broadcast"})
     assert json.loads(path.read_text()) == {"node_id": "x", "level_calibration": {"source": "fm_broadcast"}}
     assert json.loads(open(backup).read())["level_calibration"] == {"old": 1}
+
+
+def test_gps_altitude_noise_does_not_change_the_terrain_loss(monkeypatch):
+    pytest.importorskip("itmlogic")
+    monkeypatch.setattr(fmc, "terrain_profile", lambda *_a, **_k: [270.0 + i % 7 for i in range(fmc.PROFILE_POINTS)])
+    st = fmc.FmStation(
+        name="A", freq_hz=95e6, lat=43.2, lon=-88.0, alt_m=400.0, erp_v_kw=10.0, erp_h_kw=10.0,
+        haat_m=150.0, distance_km=22.2, bearing_deg=0.0, polarization="circular",
+    )
+    low, high = (fmc.terrain_excess_db((43.0, -88.0, alt), st) for alt in (265.0, 295.0))
+    assert low == high
+    assert fmc.terrain_excess_db((43.0, -88.0, 280.0), st, antenna_height_m=15.0) < low

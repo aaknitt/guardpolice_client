@@ -37,13 +37,13 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 import numpy as np
 import zmq
 
-from gps_nmea import open_gps_serial, peek_gnrmc_fix, peek_gnrmc_for_pps
+from gps_nmea import nmea_stats, open_gps_serial, peek_gnrmc_fix, peek_gnrmc_for_pps
 from iqwire import (
     IqwBlock,
     PpsAnchor,
@@ -342,6 +342,8 @@ class StreamTrap:
     last_epoch_host_unix_s: int | None = None
     # Recent PPS edges (epoch sample 0 + mid-epoch iqwire PPS markers), host-named.
     pps_anchors: deque[PpsAnchor] = field(default_factory=lambda: deque(maxlen=64))
+    rmc_skew: "RmcSkewStreak" = field(default_factory=lambda: RmcSkewStreak())
+    last_marker_mono: float | None = None
     iq_time_source: str = "unset"
     # Sticky for the open Active capture: False ⇒ local WAV only, no MLAT upload.
     mlat_timing_ok: bool = False
@@ -404,53 +406,102 @@ def _remember_pps_anchor(state: StreamTrap, anchor: PpsAnchor) -> None:
     state.pps_anchors.append(anchor)
 
 
+# Consecutive live PPS edges that must show the same RMC-vs-count offset before the
+# count is moved. One bad sentence can then never move it, and a real offset in
+# either direction is corrected within a few seconds.
+_RMC_CONFIRM_EDGES = 3
+# No new RMC for this long: stop naming seconds from the radio count alone.
+_RMC_LOST_S = 10.0
+# A block that had to be waited for was not sitting in the queue.
+_LIVE_RECV_WAIT_S = 0.02
+
+
+@dataclass
+class RmcSkewStreak:
+    """Consecutive live PPS edges on which RMC differed from the count by ``skew``."""
+
+    skew: int = 0
+    count: int = 0
+
+    def reset(self) -> None:
+        self.skew = 0
+        self.count = 0
+
+
+def pps_edge_is_live(*, recv_wait_s: float, since_last_marker_s: float | None) -> bool:
+    """
+    True when a PPS marker is being processed as it happens.
+
+    While the loop works through queued blocks, RMC says "now" but the edges are
+    old, so RMC cannot be compared with them (Dec 5 lab-pluto-02).
+    """
+    return (
+        recv_wait_s >= _LIVE_RECV_WAIT_S
+        and since_last_marker_s is not None
+        and 0.7 <= since_last_marker_s <= 1.3
+    )
+
+
 def coerce_pps_host_second(
     *,
     rmc_host_s: int | None,
     radio_propagated_s: int | None,
-    max_skew_s: int = 1,
+    streak: RmcSkewStreak,
+    live: bool,
 ) -> tuple[int | None, str, bool]:
     """
     Choose the UTC second for a radio PPS edge.
 
-    Returns ``(host_s, reason, rebind_host0)``.
+    Returns ``(host_s, reason, rebind_host0)``. Pass ``rmc_host_s=None`` when the
+    newest RMC is stale.
 
-    When ``host0`` already yields a radio-propagated second, compare fresh RMC
-    to that projection (``skew = rmc - radio``):
-
-    - ``|skew| <= max_skew_s``: accept RMC and rebind.
-    - RMC ahead of radio (``skew > max_skew_s``): keep radio, do not rebind.
-      Typical after the stream loop stalled on disk I/O and catch-up would
-      rename old edges with "now" RMC (Dec 5 lab-pluto-02 failure).
-    - Radio ahead of RMC (``skew < -max_skew_s``): accept RMC and rebind.
-      Host GNRMC is the absolute naming authority when the radio PPS marker
-      count has jumped ahead of real time.
-
-    ``rebind_host0`` is True only when RMC is accepted as the naming authority.
+    The radio's PPS count is kept unless RMC disagrees by the same number of
+    seconds on ``_RMC_CONFIRM_EDGES`` consecutive live edges; then RMC wins,
+    whichever direction the count is off.
     """
-    if radio_propagated_s is not None and rmc_host_s is not None:
-        rmc = int(rmc_host_s)
-        radio = int(radio_propagated_s)
-        skew = rmc - radio
-        limit = int(max_skew_s)
-        if abs(skew) <= limit:
-            return rmc, "rmc_agrees_radio", True
-        if skew > limit:
-            return (
-                radio,
-                f"rmc_reject_skew(rmc={rmc},radio={radio})",
-                False,
-            )
-        return (
-            rmc,
-            f"rmc_heal_radio_ahead(rmc={rmc},radio={radio})",
-            True,
-        )
-    if rmc_host_s is not None and radio_propagated_s is None:
+    if radio_propagated_s is None:
+        streak.reset()
+        if rmc_host_s is None:
+            return None, "no_host_sec", False
         return int(rmc_host_s), "rmc_bind_host0", True
-    if radio_propagated_s is not None:
-        return int(radio_propagated_s), "radio_propagate", False
-    return None, "no_host_sec", False
+    radio = int(radio_propagated_s)
+    if rmc_host_s is None:
+        streak.reset()
+        return radio, "radio_propagate", False
+    rmc = int(rmc_host_s)
+    skew = rmc - radio
+    if skew == 0:
+        streak.reset()
+        return rmc, "rmc_agrees_radio", True
+    if not live:
+        streak.reset()
+        return radio, f"rmc_hold_catchup(rmc={rmc},radio={radio})", False
+    streak.count = streak.count + 1 if skew == streak.skew else 1
+    streak.skew = skew
+    if streak.count < _RMC_CONFIRM_EDGES:
+        return (
+            radio,
+            f"rmc_hold_unconfirmed(rmc={rmc},radio={radio},{streak.count}/{_RMC_CONFIRM_EDGES})",
+            False,
+        )
+    streak.reset()
+    return rmc, f"rmc_rebind_confirmed(rmc={rmc},radio={radio})", True
+
+
+def _apply_confirmed_rebind(state: StreamTrap, *, epoch: int, skew: int) -> None:
+    """Rename the edges that confirmed the offset; distrust a capture already open."""
+    left = _RMC_CONFIRM_EDGES - 1
+    for i in range(len(state.pps_anchors) - 1, -1, -1):
+        if left <= 0:
+            break
+        a = state.pps_anchors[i]
+        if int(a.epoch) == int(epoch):
+            state.pps_anchors[i] = replace(a, host_unix_s=int(a.host_unix_s) + int(skew))
+            left -= 1
+    if state.mode == "Active" and state.mlat_timing_ok:
+        state.mlat_timing_ok = False
+        state.iq_time_source = "untrusted_pps_rebind"
+        _log.warning("PPS second corrected during Active — capture marked mlat_timing_ok=false")
 
 
 _pending_close_lock = threading.Lock()
@@ -607,6 +658,8 @@ def _invalidate_timing(state: StreamTrap, *, epoch: int, reason: str) -> None:
     """GPS not trusted: clear host0 / anchors for naming; demote open Active for MLAT."""
     _clear_epoch_host_base(state, epoch)
     state.host_gps_reason = reason
+    state.rmc_skew.reset()
+    _log.warning("GPS timing dropped (%s) — no UTC second until RMC is valid again", reason)
     if state.mode == "Active" and state.mlat_timing_ok:
         state.mlat_timing_ok = False
         state.iq_time_source = f"untrusted_{reason}"
@@ -1542,6 +1595,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                 _log.warning("restarting at the web monitor's request")
                 restart = True
                 break
+            recv_t0 = time.monotonic()
             try:
                 parts = pull.recv_multipart()
             except zmq.Again:
@@ -1563,6 +1617,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                     )
                     silence_warned = True
                 continue
+            recv_wait_s = time.monotonic() - recv_t0
             if len(parts) != 2:
                 _log.warning("unexpected multipart len=%d", len(parts))
                 continue
@@ -1623,15 +1678,11 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                 )
             now_mono = time.monotonic()
             gps_status: dict[str, Any] | None = None
-            need_gps_status = gps_ser is not None and (
-                blk.epoch_start
-                or blk.pps_marker_count > 0
-                or blocks % 10 == 1
-                or hot
-                or state.mode == "Active"
-            )
-            if need_gps_status:
+            # Every block, so RMC arrival times are known to about one block.
+            if gps_ser is not None:
                 gps_status = peek_gnrmc_fix(gps_ser)
+                if float(gps_status.get("age_s", 0.0)) > _RMC_LOST_S:
+                    gps_status.update(status="?", unix_s=None, reason="rmc_lost")
                 state.host_gps_fix = str(gps_status.get("status") or "?")
                 state.host_gps_reason = str(gps_status.get("reason") or "?")
                 _note_gps_position(state, gps_status)
@@ -1660,6 +1711,13 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                 gps_status is None or gps_status.get("unix_s") is not None
             ):
                 pps_fix = peek_gnrmc_for_pps(gps_ser)
+                if pps_fix.get("stale"):
+                    _log.warning(
+                        "newest RMC (second %s) is %.2fs old at a PPS edge — not using it",
+                        pps_fix.get("nmea_unix_s"),
+                        float(pps_fix.get("age_s", 0.0)),
+                    )
+                    pps_fix.update(unix_s=None, pps_name_reason="rmc_stale")
                 state.host_gps_fix = str(pps_fix.get("status") or state.host_gps_fix)
                 _note_gps_position(state, pps_fix)
                 if pps_fix.get("pps_name_reason"):
@@ -1709,9 +1767,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                             state.host_gps_reason,
                         )
             # Mid-epoch PPS markers: re-anchors for free-running stream time.
-            # Fresh RMC may rebind host0 when it agrees with radio-propagated time,
-            # or when radio has jumped ahead of RMC. RMC ahead of radio is rejected
-            # so a stalled catch-up loop cannot rename old edges with "now" RMC.
+            # See coerce_pps_host_second for when RMC may move the count.
             for samp_i, radio_s, tick in blk.pps_anchors_radio_sec():
                 state.last_epoch_mono = now_mono
                 propagated = _host_sec_for_radio_pps(
@@ -1725,9 +1781,19 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                     if pps_fix is not None and pps_fix.get("unix_s") is not None
                     else None
                 )
+                since_marker = (
+                    None
+                    if state.last_marker_mono is None
+                    else now_mono - state.last_marker_mono
+                )
+                state.last_marker_mono = now_mono
                 host_s, how, rebind = coerce_pps_host_second(
                     rmc_host_s=rmc_s,
                     radio_propagated_s=propagated,
+                    streak=state.rmc_skew,
+                    live=pps_edge_is_live(
+                        recv_wait_s=recv_wait_s, since_last_marker_s=since_marker
+                    ),
                 )
                 if host_s is None:
                     continue
@@ -1749,9 +1815,12 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                             host_s,
                             how,
                         )
-                    elif how.startswith("rmc_heal_radio_ahead"):
+                    elif how.startswith("rmc_rebind_confirmed"):
+                        _apply_confirmed_rebind(
+                            state, epoch=int(blk.epoch), skew=int(host_s) - int(propagated)
+                        )
                         _log.warning(
-                            "PPS host_sec healed to RMC=%s (%s) ep=%d radio_s=%s "
+                            "PPS host_sec corrected to RMC=%s (%s) ep=%d radio_s=%s "
                             "samp=%d prev_host0=%s — rebinding host0",
                             host_s,
                             how,
@@ -1760,15 +1829,17 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                             int(samp_i),
                             prev,
                         )
-                elif how.startswith("rmc_reject_skew"):
+                elif how.startswith("rmc_hold"):
                     _log.warning(
                         "PPS host_sec kept radio-propagated=%s (%s) ep=%d radio_s=%s "
-                        "samp=%d — not rebinding host0",
+                        "samp=%d recv_wait=%.3fs since_marker=%s — not rebinding host0",
                         host_s,
                         how,
                         int(blk.epoch),
                         radio_s,
                         int(samp_i),
+                        recv_wait_s,
+                        "?" if since_marker is None else f"{since_marker:.2f}s",
                     )
                 _remember_pps_anchor(
                     state,
@@ -1811,6 +1882,11 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                     )
                 else:
                     gps_txt = f"gps={state.host_gps_fix} pos=none"
+                rmc_txt = "rmc=none"
+                if gps_ser is not None:
+                    gst = nmea_stats(gps_ser)
+                    if gst.rmc_mono is not None:
+                        rmc_txt = f"rmc={gst.rmc_time or 'blank'}(age={time.monotonic() - gst.rmc_mono:.2f}s)"
                 if rx_tap is not None:
                     rx_tap.board.set_live(
                         mode=state.mode,
@@ -1825,7 +1901,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                         recordings=recordings,
                     )
                 _log.info(
-                    "blk seq=%d ep=%d n=%d snr=%.1f dB best=%.3fMHz [%s] mode=%s%s%s %s %s %s",
+                    "blk seq=%d ep=%d n=%d snr=%.1f dB best=%.3fMHz [%s] mode=%s%s%s %s %s %s %s",
                     blk.seq,
                     blk.epoch,
                     blk.nsamples,
@@ -1838,6 +1914,7 @@ def run(args: argparse.Namespace, ctx: dict[str, Any]) -> int:
                     xo_txt,
                     pps_txt,
                     gps_txt,
+                    rmc_txt,
                 )
 
             block_s = float(blk.nsamples) / float(blk.sample_rate_hz or sample_rate)

@@ -7,7 +7,12 @@ from __future__ import annotations
 import time
 from datetime import datetime, timezone
 
+import logging
+
+import gps_nmea
 from gps_nmea import (
+    nmea_checksum_ok,
+    nmea_stats,
     nmea_dm_to_deg,
     parse_gngga_alt_m,
     parse_gnrmc_latlon,
@@ -33,6 +38,13 @@ class _FakeSer:
         return c[:n]
 
 
+def _cs(body: str) -> bytes:
+    x = 0
+    for ch in body:
+        x ^= ord(ch)
+    return f"${body}*{x:02X}\r\n".encode()
+
+
 def _rmc(
     *,
     status: str,
@@ -45,9 +57,7 @@ def _rmc(
     dt = datetime.fromtimestamp(unix_s, tz=timezone.utc)
     t = dt.strftime("%H%M%S.00")
     d = dt.strftime("%d%m%y")
-    return (
-        f"$GNRMC,{t},{status},{lat},{ns},{lon},{ew},0.0,0.0,{d},,,A*00\r\n".encode()
-    )
+    return _cs(f"GNRMC,{t},{status},{lat},{ns},{lon},{ew},0.0,0.0,{d},,,A")
 
 
 def test_latest_void_rejects_prior_a():
@@ -124,9 +134,7 @@ def test_rmc_position_degrees():
 
 
 def _gga(*, tod: str, quality: str = "1", alt: str = "243.4") -> bytes:
-    return (
-        f"$GNGGA,{tod},4530.00000,N,10015.00000,W,{quality},08,0.9,{alt},M,46.9,M,,*00\r\n"
-    ).encode()
+    return _cs(f"GNGGA,{tod},4530.00000,N,10015.00000,W,{quality},08,0.9,{alt},M,46.9,M,,")
 
 
 def test_gga_altitude_matches_rmc_time():
@@ -231,16 +239,119 @@ def test_peek_for_pps_waits_for_post_pps_sentence():
     assert fix["pps_name_reason"] == "rmc_matches_wall"
 
 
-if __name__ == "__main__":
-    test_latest_void_rejects_prior_a()
-    test_a_trusted_even_if_far_from_wall()
-    test_resolve_rmc_lag_plus1()
-    test_resolve_rmc_matches_wall()
-    test_resolve_far_skew_keeps_nmea()
-    test_peek_for_pps_promotes_lagging_rmc()
-    test_rmc_position_degrees()
-    test_gga_altitude_matches_rmc_time()
-    test_peek_includes_latlon_only_on_fix()
-    test_peek_altitude_from_gga()
-    test_peek_for_pps_waits_for_post_pps_sentence()
-    print("ok")
+class _TimedSer:
+    """Port on a fake clock: each chunk becomes readable at its own time."""
+
+    def __init__(self, clock, feed):
+        self.clock = clock
+        self.feed = list(feed)
+
+    @property
+    def in_waiting(self):
+        return sum(len(b) for t, b in self.feed if t <= self.clock.now)
+
+    def read(self, n):
+        out = b"".join(b for t, b in self.feed if t <= self.clock.now)
+        self.feed = [(t, b) for t, b in self.feed if t > self.clock.now]
+        return out
+
+
+class _Clock:
+    def __init__(self, monkeypatch, now):
+        self.now = float(now)
+        monkeypatch.setattr(gps_nmea.time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(gps_nmea.time, "time", lambda: self.now)
+        monkeypatch.setattr(gps_nmea.time, "sleep", self._sleep)
+
+    def _sleep(self, s):
+        self.now += s
+
+
+N = 1_798_149_002  # 2026-12-24 21:50:02 UTC
+
+
+def _run_to(clock, ser, t):
+    while clock.now + 0.1 < t:
+        clock.now += 0.1
+        peek_gnrmc_fix(ser)
+    clock.now = t
+
+
+def test_checksum():
+    line = _rmc(status="A", unix_s=N).decode().strip()
+    assert nmea_checksum_ok(line)
+    assert not nmea_checksum_ok(line.replace("GNRMC", "GNRMD"))
+    assert not nmea_checksum_ok(line[:-3])
+
+
+def test_missing_second_is_stale_and_logged(monkeypatch, caplog):
+    """The 2026-12-24 21:50:04 case: :03 never arrives, :04 arrives after the edge."""
+    caplog.set_level(logging.WARNING)
+    clock = _Clock(monkeypatch, N - 1)
+    ser = _TimedSer(clock, [(s + 0.2, _rmc(status="A", unix_s=s)) for s in (N - 1, N, N + 2, N + 3)])
+    # Edge :03 with :02 in hand is the normal one-second lag.
+    _run_to(clock, ser, N + 1.14)
+    fix = peek_gnrmc_for_pps(ser, wait_s=0.0)
+    assert (fix["unix_s"], fix["stale"]) == (N + 1, False)
+    # Edge :04 with :02 in hand must not be used as is.
+    _run_to(clock, ser, N + 2.14)
+    fix = peek_gnrmc_for_pps(ser, wait_s=0.0)
+    assert fix["nmea_unix_s"] == N
+    assert fix["stale"] is True
+    # Waiting picks up the real :04.
+    fix = peek_gnrmc_for_pps(ser)
+    assert (fix["unix_s"], fix["stale"]) == (N + 2, False)
+    st = nmea_stats(ser)
+    assert (st.rmc_gaps, st.rmc_late) == (1, 0)
+    assert "RMC sequence break (step 2 s" in caplog.text
+
+
+def test_late_sentence_logged_as_late_not_missing(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    clock = _Clock(monkeypatch, N)
+    ser = _TimedSer(clock, [
+        (N + 0.2, _rmc(status="A", unix_s=N)),
+        (N + 2.2, _rmc(status="A", unix_s=N + 1)),
+        (N + 2.2, _rmc(status="A", unix_s=N + 2)),
+    ])
+    _run_to(clock, ser, N + 2.5)
+    peek_gnrmc_fix(ser)
+    st = nmea_stats(ser)
+    assert (st.rmc_gaps, st.rmc_late) == (0, 1)
+    assert "RMC late" in caplog.text
+
+
+def test_damaged_rmc_logged_and_not_used(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    clock = _Clock(monkeypatch, N)
+    bad = _rmc(status="A", unix_s=N + 1).replace(b"$GNRMC", b"$GN\xffMC")
+    ser = _TimedSer(clock, [(N + 0.2, _rmc(status="A", unix_s=N)), (N + 1.2, bad)])
+    _run_to(clock, ser, N + 1.5)
+    assert peek_gnrmc_fix(ser)["unix_s"] == N
+    assert nmea_stats(ser).bad_lines == 1
+    assert "damaged NMEA line" in caplog.text
+
+
+def test_read_error_is_logged(caplog):
+    class Broken:
+        @property
+        def in_waiting(self):
+            raise OSError("gone")
+
+    caplog.set_level(logging.WARNING)
+    ser = Broken()
+    assert peek_gnrmc_fix(ser)["unix_s"] is None
+    assert nmea_stats(ser).read_errors == 1
+    assert "GPS serial read failed" in caplog.text
+
+
+def test_steady_output_logs_nothing(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    clock = _Clock(monkeypatch, N)
+    ser = _TimedSer(clock, [(N + i + 0.2, _rmc(status="A", unix_s=N + i)) for i in range(20)])
+    for i in range(1, 20):
+        for phase in (0.02, 0.14, 0.35):
+            _run_to(clock, ser, N + i + phase)
+            fix = peek_gnrmc_for_pps(ser, wait_s=0.0)
+            assert (fix["unix_s"], fix["stale"]) == (N + i, False)
+    assert caplog.text == ""

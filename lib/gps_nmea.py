@@ -5,13 +5,154 @@
 from __future__ import annotations
 
 import logging
+import struct
 import time
+from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 import serial
 
 _log = logging.getLogger("guardpolice.gps_nmea")
+
+# RMC is 1 Hz. At a PPS edge the newest sentence is normally about 1 s old (the
+# previous second's); a two-second-old one means a sentence was missed or delayed.
+RMC_MAX_AGE_S = 1.5
+# Arrival spacing above this is logged as late even when no second was skipped.
+_RMC_LATE_S = 1.5
+_LOG_MIN_INTERVAL_S = 1.0
+
+
+@dataclass
+class NmeaStats:
+    """Serial read history and RMC continuity for one open GPS port."""
+
+    line_buf: bytes = b""
+    # (monotonic, bytes waiting, bytes read, RMC times completed by this read)
+    reads: deque[tuple[float, int, int, tuple[str, ...]]] = field(
+        default_factory=lambda: deque(maxlen=60)
+    )
+    rmc_mono: float | None = None
+    rmc_time: str = ""
+    rmc_status: str = "?"
+    rmc_gaps: int = 0
+    rmc_late: int = 0
+    bad_lines: int = 0
+    read_errors: int = 0
+    log_mono: dict[str, float] = field(default_factory=dict)
+    suppressed: dict[str, int] = field(default_factory=dict)
+
+
+def nmea_stats(ser: Any) -> NmeaStats:
+    """The :class:`NmeaStats` attached to ``ser`` (created on first use)."""
+    st = getattr(ser, "_gp_nmea_stats", None)
+    if st is None:
+        st = NmeaStats()
+        setattr(ser, "_gp_nmea_stats", st)
+    return st
+
+
+def _warn_limited(st: NmeaStats, kind: str, now: float, msg: str) -> None:
+    """Warn at most once per second per ``kind``; the next line counts the rest."""
+    last = st.log_mono.get(kind)
+    if last is not None and now - last < _LOG_MIN_INTERVAL_S:
+        st.suppressed[kind] = st.suppressed.get(kind, 0) + 1
+        return
+    st.log_mono[kind] = now
+    skipped = st.suppressed.pop(kind, 0)
+    _log.warning("%s%s", msg, f" ({skipped} similar not logged)" if skipped else "")
+
+
+def nmea_checksum_ok(line: str) -> bool:
+    """True when ``line`` is ``$...*HH`` and HH is the XOR of the body."""
+    s = line.strip()
+    if not s.startswith("$"):
+        return False
+    body, star, given = s[1:].partition("*")
+    if not star or len(given) != 2:
+        return False
+    calc = 0
+    for ch in body:
+        calc ^= ord(ch)
+    try:
+        return calc == int(given, 16)
+    except ValueError:
+        return False
+
+
+def _tty_error_counts(ser: Any) -> str:
+    """Kernel error counters for the port (TIOCGICOUNT), or ``n/a``."""
+    try:
+        import fcntl
+
+        raw = fcntl.ioctl(ser.fileno(), 0x545D, bytes(80))
+        v = struct.unpack("20i", raw)
+        return f"frame={v[6]} overrun={v[7]} parity={v[8]} brk={v[9]} buf_overrun={v[10]}"
+    except Exception:
+        return "n/a"
+
+
+def _read_history(st: NmeaStats, now: float, *, span_s: float = 3.0) -> str:
+    """Recent reads as ``-age:waiting/read[RMC times]``, plus the longest gap between reads."""
+    recent = [r for r in st.reads if now - r[0] <= span_s]
+    longest = max((b[0] - a[0] for a, b in zip(recent, recent[1:])), default=0.0)
+    items = " ".join(
+        f"-{now - t:.2f}s:{waiting}/{got}" + (f"[{','.join(rmc)}]" if rmc else "")
+        for t, waiting, got, rmc in recent
+    )
+    return f"longest_read_gap={longest:.2f}s reads(waiting/read)={items}"
+
+
+def _note_rmc(ser: Any, st: NmeaStats, line: str, now: float) -> None:
+    """Record one checksum-valid RMC; log a skipped second or a late arrival."""
+    fields = line.split(",")
+    tod_txt = fields[1] if len(fields) > 1 else ""
+    status = _rmc_status(line)
+    tod, prev_tod = _nmea_tod_s(tod_txt), _nmea_tod_s(st.rmc_time)
+    gap_s = None if st.rmc_mono is None else now - st.rmc_mono
+    step = None if tod is None or prev_tod is None else (tod - prev_tod) % 86400
+    problem = ""
+    if step is not None and step != 1:
+        st.rmc_gaps += 1
+        problem = f"RMC sequence break (step {step} s, expected 1)"
+    elif gap_s is not None and gap_s > _RMC_LATE_S:
+        st.rmc_late += 1
+        problem = "RMC late, no second skipped"
+    if problem:
+        _warn_limited(
+            st,
+            "rmc",
+            now,
+            f"{problem}: {st.rmc_time or 'blank'}/{st.rmc_status} -> {tod_txt or 'blank'}/{status}, "
+            f"{gap_s or 0.0:.2f}s between arrivals; totals gaps={st.rmc_gaps} late={st.rmc_late} "
+            f"bad_lines={st.bad_lines} read_errors={st.read_errors}; "
+            f"tty {_tty_error_counts(ser)}; {_read_history(st, now)}",
+        )
+    if status != st.rmc_status and st.rmc_mono is not None:
+        _log.warning("RMC status %s -> %s at %s", st.rmc_status, status, tod_txt or "blank")
+    st.rmc_mono, st.rmc_time, st.rmc_status = now, tod_txt, status
+
+
+def _track_lines(st: NmeaStats, chunk: bytes, now: float) -> list[str]:
+    """Split newly read bytes into lines; return the valid RMCs and log damaged lines."""
+    *lines, st.line_buf = (st.line_buf + chunk).split(b"\n")
+    st.line_buf = st.line_buf[-1024:]
+    out: list[str] = []
+    for raw in lines:
+        text = raw.decode("ascii", errors="replace").strip()
+        if not text:
+            continue
+        if nmea_checksum_ok(text):
+            if text.startswith(("$GNRMC", "$GPRMC")):
+                out.append(text)
+            continue
+        # The first line after opening the port is usually cut off.
+        if st.rmc_mono is None and not out:
+            continue
+        st.bad_lines += 1
+        _warn_limited(st, "bad_line", now, f"damaged NMEA line dropped: {raw[:200]!r}")
+    return out
 
 def parse_gnrmc_unix(sentence: str) -> int | None:
     """
@@ -104,7 +245,7 @@ def _rmc_status(sentence: str) -> str:
 
 
 def _latest_complete_sentence(data: str, tags: tuple[str, ...]) -> str | None:
-    """Chronologically last complete sentence whose talker is in ``tags``."""
+    """Chronologically last complete, checksum-valid sentence whose talker is in ``tags``."""
     best_i = -1
     best_line: str | None = None
     for tag in tags:
@@ -116,9 +257,10 @@ def _latest_complete_sentence(data: str, tags: tuple[str, ...]) -> str | None:
             end = data.find("\n", i)
             if end < 0:
                 break
-            if i >= best_i:
+            line = data[i:end].strip("\r")
+            if i >= best_i and nmea_checksum_ok(line):
                 best_i = i
-                best_line = data[i:end].strip("\r")
+                best_line = line
             start = end + 1
     return best_line
 
@@ -199,20 +341,35 @@ def open_gps_serial(port: str, baud: int = 9600, timeout: float = 0.2) -> serial
 
 
 def _drain_nmea_buf(ser: serial.Serial, *, max_read: int = 4096) -> str:
-    """Append newly available serial bytes into a sticky decode buffer; return text."""
-    try:
-        waiting = int(getattr(ser, "in_waiting", 0) or 0)
-    except Exception:
-        waiting = 0
-    n = min(max(waiting, 0), max_read)
+    """Read until the port is empty into a sticky decode buffer; return its text."""
+    st = nmea_stats(ser)
+    now = time.monotonic()
+    first_waiting = 0
     chunk = b""
-    if n > 0:
+    for i in range(16):
         try:
-            chunk = ser.read(n)
-        except Exception:
-            chunk = b""
-    prev = getattr(ser, "_gp_nmea_buf", b"")
-    buf = (prev + chunk)[-8192:]
+            waiting = int(getattr(ser, "in_waiting", 0) or 0)
+            if i == 0:
+                first_waiting = waiting
+            if waiting <= 0:
+                break
+            got = ser.read(min(waiting, max_read))
+        except Exception as e:
+            st.read_errors += 1
+            _warn_limited(
+                st, "read_error", now, f"GPS serial read failed (total {st.read_errors}): {e!r}"
+            )
+            break
+        if not got:
+            break
+        chunk += got
+    rmcs = _track_lines(st, chunk, now) if chunk else []
+    st.reads.append(
+        (now, first_waiting, len(chunk), tuple(t.split(",")[1] or "blank" for t in rmcs))
+    )
+    for text in rmcs:
+        _note_rmc(ser, st, text, now)
+    buf = (getattr(ser, "_gp_nmea_buf", b"") + chunk)[-8192:]
     setattr(ser, "_gp_nmea_buf", buf)
     return buf.decode("ascii", errors="ignore")
 
@@ -235,7 +392,7 @@ def peek_gnrmc_fix(
     Returns keys: ``status`` (A/V/?), ``unix_s`` (int|None), ``reason``, ``raw_line``.
     A valid fix also includes ``lat`` and ``lon`` (decimal degrees) from that same
     sentence, and ``alt_m`` when the buffer's latest GGA is a quality>0 fix within
-    one second of this RMC. A void or unparseable sentence never carries a position.
+    one second of this RMC. ``age_s`` is the time since that RMC was read. A void or unparseable sentence never carries a position.
     """
     data = _drain_nmea_buf(ser, max_read=max_read)
     line = _latest_complete_rmc(data)
@@ -269,6 +426,9 @@ def peek_gnrmc_fix(
         "raw_line": line,
         "nmea_unix_s": int(parsed),
     }
+    rmc_mono = nmea_stats(ser).rmc_mono
+    if rmc_mono is not None:
+        out["age_s"] = max(0.0, time.monotonic() - rmc_mono)
     pos = parse_gnrmc_latlon(line)
     if pos is not None:
         out["lat"], out["lon"] = pos
@@ -322,6 +482,10 @@ def peek_gnrmc_for_pps(
     3. Apply :func:`resolve_rmc_to_pps_second` so a lingering N-1 becomes N when
        wall confirms we have entered the next second.
 
+    A sentence older than ``RMC_MAX_AGE_S`` cannot name this edge. That case also
+    waits for a newer one; if none arrives the result has ``stale=True`` and the
+    caller must not use ``unix_s``.
+
     ``unix_s`` in the result is the PPS edge second (not necessarily the raw
     RMC field); raw RMC is preserved as ``nmea_unix_s``.
     """
@@ -333,8 +497,9 @@ def peek_gnrmc_for_pps(
     s = int(fix["unix_s"])
     wall_s = int(wall0)
     waited_s = 0.0
+    stale = float(fix.get("age_s", 0.0)) > RMC_MAX_AGE_S
     # PPS first, then NMEA: wait for RMC to catch up when it still shows prior second.
-    if s == wall_s - 1 and wait_s > 0:
+    if (s == wall_s - 1 or stale) and wait_s > 0:
         t_deadline = time.monotonic() + float(wait_s)
         while time.monotonic() < t_deadline:
             time.sleep(0.015)
@@ -344,9 +509,10 @@ def peek_gnrmc_for_pps(
                     return fix2
                 continue
             s2 = int(fix2["unix_s"])
-            if s2 >= wall_s:
+            if s2 >= wall_s or (stale and s2 != s):
                 fix = fix2
                 s = s2
+                stale = False
                 waited_s = float(wait_s) - max(0.0, t_deadline - time.monotonic())
                 break
         wall0 = float(time.time() if wall is None else wall)
@@ -358,6 +524,7 @@ def peek_gnrmc_for_pps(
     out["reason"] = "ok"
     out["pps_name_reason"] = how
     out["pps_wait_s"] = float(waited_s)
+    out["stale"] = bool(stale)
     return out
 
 

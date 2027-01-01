@@ -37,6 +37,7 @@ CONFIG_READERS = {
     "lib/get_ch_bw_from_wav.py",
     "lib/demod_am_from_wav.py",
     "lib/level_cal_app.py",
+    "lib/rtlsdr_check.py",
     "lib/rx_monitor.py",
 }
 
@@ -88,6 +89,8 @@ def _run(script, *args, cwd):
         "lib/demod_am_from_wav.py",
         "lib/fm_level_calibrate.py",
         "lib/level_cal_app.py",
+        "lib/compare_receivers.py",
+        "lib/rtlsdr_check.py",
         "lib/rx_monitor.py",
         "wip/aoa_calibrate.py",
         "wip/aoa_offline_check.py",

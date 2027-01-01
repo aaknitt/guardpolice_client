@@ -24,6 +24,7 @@ from types import ModuleType
 #: imported on demand so one radio's libraries are not needed to run another.
 RECEIVERS = {
     "pluto": "receivers.pluto",
+    "rtlsdr": "receivers.rtlsdr",
 }
 DEFAULT_RECEIVER = "pluto"
 

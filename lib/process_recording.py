@@ -922,7 +922,8 @@ def main() -> int:
             float(out_rate),
             clip_iq=iq_ch,
             subtype=channel_subtype,
-            gain_db=pluto_gain_db(cfg) if cfg else None,
+            # pluto.gain_db says nothing about another receiver. Without a gain no range guess is made.
+            gain_db=pluto_gain_db(cfg) if cfg and (cfg.get("receiver") or "pluto") == "pluto" else None,
         )
         write_stereo_iq_wav(
             channel_wav,

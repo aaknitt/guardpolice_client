@@ -14,6 +14,8 @@ The client runs on a Raspberry Pi next to a software-defined radio. It watches o
 
 [docs/PLUTO_RECEIVER.md](docs/PLUTO_RECEIVER.md) covers the radio, PPS wiring checks and every setting.
 
+An RTL-SDR dongle can also be used in place of the Pluto. It is experimental, needs some soldering, and has to be checked against a known receiver before it uploads. See [docs/RTLSDR_RECEIVER.md](docs/RTLSDR_RECEIVER.md).
+
 ## Install
 
 On the Pi, as your normal user (not root):
@@ -88,7 +90,7 @@ rm -rf ~/guardpolice_client    # also deletes your recordings and settings
 | `wip/` | Unfinished work, AoA interferometer tools and plans |
 | `archive/` | Superseded code, kept for reference |
 
-**Adding a receiver type:** write a module in `receivers/` with `add_arguments()` and `run()`, list it in `RECEIVERS`, and select it with `"receiver": "<name>"` in the config. [receivers/\_\_init\_\_.py](receivers/__init__.py) describes the interface. Only `pluto` exists today, and its SNR trigger and PPS timing code is still inside `receivers/pluto.py`.
+**Adding a receiver type:** write a module in `receivers/` with `add_arguments()` and `run()`, list it in `RECEIVERS`, and select it with `"receiver": "<name>"` in the config. [receivers/\_\_init\_\_.py](receivers/__init__.py) describes the interface. `pluto` is the main one. Its SNR trigger and PPS timing code is still inside `receivers/pluto.py`, and `rtlsdr` borrows its capture writer.
 
 **Tests:**
 

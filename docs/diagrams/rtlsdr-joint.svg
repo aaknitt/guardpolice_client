@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1f2328" role="img" aria-labelledby="t d">
+  <title id="t">Close-up of the resistor joint</title>
+  <desc id="d">A short window is opened in the coax. The braid is pushed aside but still runs unbroken from one end to the other. A little of the center conductor is bare. One lead of the 2.2k resistor is soldered to it, and the other lead goes to the GPS PPS pin. A wire from GPS ground is soldered to the braid beside the window.</desc>
+  <defs>
+    <pattern id="braid" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="#d0d7de"/>
+      <path d="M0 0L10 10M10 0L0 10" stroke="#6e7781" stroke-width="1.3"/>
+    </pattern>
+  </defs>
+  <rect width="1040" height="500" fill="#ffffff"/>
+
+  <!-- jacket -->
+  <rect x="40" y="130" width="280" height="76" rx="6" fill="#8b5a3c"/>
+  <rect x="720" y="130" width="280" height="76" rx="6" fill="#8b5a3c"/>
+  <text x="180" y="174" text-anchor="middle" fill="#ffffff">to the antenna</text>
+  <text x="860" y="174" text-anchor="middle" fill="#ffffff">to the dongle (or filter)</text>
+
+  <!-- braid, with the window in it -->
+  <path d="M320 138H720V198H610V160H430V198H320Z" fill="url(#braid)" stroke="#57606a" stroke-width="1.5"/>
+
+  <!-- inner insulation and center conductor -->
+  <rect x="430" y="166" width="50" height="30" fill="#ffffff" stroke="#57606a" stroke-width="1.5"/>
+  <rect x="560" y="166" width="50" height="30" fill="#ffffff" stroke="#57606a" stroke-width="1.5"/>
+  <rect x="480" y="175" width="80" height="12" fill="#bc4c00"/>
+
+  <!-- resistor -->
+  <path d="M520 184V238M520 330V430" stroke="#8250df" stroke-width="4"/>
+  <ellipse cx="520" cy="185" rx="15" ry="11" fill="#afb8c1" stroke="#57606a" stroke-width="1.5"/>
+  <rect x="503" y="238" width="34" height="92" rx="12" fill="#f5e6c8" stroke="#7d6a3f" stroke-width="1.5"/>
+  <path d="M503 258H537M503 273H537M503 288H537" stroke="#cf222e" stroke-width="7"/>
+  <path d="M503 311H537" stroke="#b08800" stroke-width="5"/>
+  <text x="520" y="456" text-anchor="middle" font-weight="bold">to GPS PPS</text>
+
+  <!-- ground wire -->
+  <path d="M375 194V430" stroke="#1f2328" stroke-width="4"/>
+  <ellipse cx="375" cy="195" rx="15" ry="11" fill="#afb8c1" stroke="#57606a" stroke-width="1.5"/>
+  <text x="372" y="456" text-anchor="middle" font-weight="bold">to GPS GND</text>
+
+  <!-- labels -->
+  <g stroke="#57606a" stroke-width="1.2" fill="none">
+    <path d="M520 76V146"/>
+    <path d="M692 262L541 192"/>
+    <path d="M692 322L542 292"/>
+    <path d="M250 262L358 203"/>
+    <path d="M664 102L590 172"/>
+  </g>
+  <text x="520" y="44" text-anchor="middle" font-weight="bold">Braid pushed aside, not cut</text>
+  <text x="520" y="66" text-anchor="middle" font-size="14">It has to stay connected from one end to the other</text>
+  <text x="670" y="102">White insulation</text>
+  <text x="700" y="268">Solder to the bare center conductor</text>
+  <text x="700" y="328">2.2k resistor (red, red, red)</text>
+  <text x="242" y="268" text-anchor="end">Solder to the braid</text>
+  <text x="520" y="488" text-anchor="middle" font-size="14">Nothing on the center may touch the braid. Check it with a meter, then cover the joint.</text>
+</svg>

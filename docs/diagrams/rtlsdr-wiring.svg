@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 520" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1f2328" role="img" aria-labelledby="t d">
+  <title id="t">Wiring of the dongle receiver</title>
+  <desc id="d">The antenna coax runs to a resistor joint, then through an optional FM filter to the RTL-SDR dongle, which plugs straight into the computer. At the joint, the GPS board's PPS pin connects to the coax center through a 2.2k resistor, and GPS ground connects to the coax braid. The GPS board also has its own USB cable to the computer.</desc>
+  <rect width="1040" height="520" fill="#ffffff"/>
+
+  <!-- coax: gray shield, copper center -->
+  <g stroke="#6e7781" stroke-width="1.5" fill="#d0d7de">
+    <rect x="80" y="110" width="390" height="22"/>
+    <rect x="620" y="110" width="90" height="22"/>
+  </g>
+  <rect x="314" y="121" width="32" height="13" fill="#ffffff"/>
+  <path d="M314 132V121M346 132V121" stroke="#6e7781" stroke-width="1.5"/>
+  <path d="M80 121H470M620 121H710" stroke="#bc4c00" stroke-width="3.5"/>
+
+  <!-- antenna -->
+  <path d="M80 121V34" stroke="#1f2328" stroke-width="5" stroke-linecap="round"/>
+  <path d="M62 132H98" stroke="#1f2328" stroke-width="5" stroke-linecap="round"/>
+  <text x="80" y="160" text-anchor="middle" font-weight="bold">Antenna</text>
+  <text x="200" y="98" text-anchor="middle">Coax</text>
+
+  <!-- joint -->
+  <text x="330" y="74" text-anchor="middle" font-weight="bold">Resistor joint</text>
+  <path d="M330 80V108" stroke="#57606a" stroke-width="1.2"/>
+
+  <!-- filter -->
+  <rect x="470" y="78" width="150" height="86" rx="8" fill="#f6f8fa" stroke="#57606a" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="545" y="112" text-anchor="middle" font-weight="bold">FM filter</text>
+  <text x="545" y="133" text-anchor="middle">optional</text>
+  <text x="478" y="156" font-size="13">IN</text>
+  <text x="612" y="156" font-size="13" text-anchor="end">OUT</text>
+  <text x="545" y="188" text-anchor="middle" font-size="14">No filter? Run the coax</text>
+  <text x="545" y="206" text-anchor="middle" font-size="14">straight to the dongle.</text>
+
+  <!-- dongle -->
+  <rect x="710" y="84" width="132" height="74" rx="8" fill="#dafbe1" stroke="#1a7f37" stroke-width="2"/>
+  <text x="776" y="116" text-anchor="middle" font-weight="bold">RTL-SDR</text>
+  <text x="776" y="137" text-anchor="middle">dongle</text>
+  <rect x="842" y="108" width="28" height="26" fill="#8c959f" stroke="#57606a" stroke-width="1.5"/>
+  <text x="776" y="188" text-anchor="middle" font-size="14">Plug it straight into the</text>
+  <text x="776" y="206" text-anchor="middle" font-size="14">computer. No USB</text>
+  <text x="776" y="224" text-anchor="middle" font-size="14">extension or hub.</text>
+
+  <!-- computer -->
+  <rect x="870" y="60" width="140" height="390" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="2"/>
+  <text x="940" y="262" text-anchor="middle" font-weight="bold">Computer</text>
+
+  <!-- resistor and PPS wire -->
+  <path d="M330 121V190M330 262V352" stroke="#8250df" stroke-width="3.5" fill="none"/>
+  <circle cx="330" cy="121" r="6.5" fill="#8250df"/>
+  <rect x="317" y="190" width="26" height="72" rx="9" fill="#f5e6c8" stroke="#7d6a3f" stroke-width="1.5"/>
+  <path d="M317 206H343M317 218H343M317 230H343" stroke="#cf222e" stroke-width="5"/>
+  <path d="M317 248H343" stroke="#b08800" stroke-width="4"/>
+  <text x="346" y="156" font-size="14">Keep this</text>
+  <text x="346" y="174" font-size="14">lead short</text>
+  <text x="354" y="232" font-weight="bold">2.2k resistor</text>
+  <text x="346" y="312" font-weight="bold">PPS wire</text>
+
+  <!-- ground wire -->
+  <path d="M262 132V352" stroke="#1f2328" stroke-width="3.5"/>
+  <circle cx="262" cy="132" r="6.5" fill="#1f2328"/>
+  <text x="248" y="232" text-anchor="end" font-weight="bold">Ground wire</text>
+  <text x="248" y="252" text-anchor="end" font-size="14">GPS ground to the braid</text>
+
+  <!-- GPS board -->
+  <rect x="206" y="352" width="220" height="98" rx="8" fill="#fff8c5" stroke="#9a6700" stroke-width="2"/>
+  <circle cx="262" cy="352" r="6.5" fill="#ffffff" stroke="#1f2328" stroke-width="2"/>
+  <circle cx="330" cy="352" r="6.5" fill="#ffffff" stroke="#8250df" stroke-width="2"/>
+  <text x="262" y="378" text-anchor="middle" font-size="14">GND</text>
+  <text x="330" y="378" text-anchor="middle" font-size="14">PPS</text>
+  <text x="316" y="408" text-anchor="middle" font-weight="bold">GPS board</text>
+  <text x="316" y="430" text-anchor="middle" font-size="14">with a clear view of the sky</text>
+
+  <!-- GPS USB -->
+  <path d="M426 402H870" stroke="#0969da" stroke-width="5"/>
+  <text x="648" y="390" text-anchor="middle">USB cable</text>
+
+  <text x="520" y="494" text-anchor="middle" font-size="15">Never connect the PPS pin to the coax without the resistor.</text>
+</svg>

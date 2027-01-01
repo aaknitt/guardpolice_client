@@ -80,7 +80,7 @@ systemctl --user start guardpolice-client
 
 | Key | Notes |
 |-----|--------|
-| `receiver` | Receiver type; `pluto` (default) is the only one so far |
+| `receiver` | Receiver type: `pluto` (default), or `rtlsdr` for a [dongle](RTLSDR_RECEIVER.md) |
 | `gps_serial_port` | Host USB NMEA (legacy alias: `serial_port`) |
 | `freqs_mhz` | Listen list (MHz); LO from primary − `tune_offset_hz` or `rx_lo_mhz` |
 | `tune_offset_hz` / `rx_lo_mhz` | LO placement |
